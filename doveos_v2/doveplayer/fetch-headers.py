@@ -1,10 +1,10 @@
 import sys,urllib.request,hashlib,subprocess,json
 from pathlib import Path
-sys.path.insert(0,'/mnt/c/vscode/HPlapdock/doveos_v2')
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import stage_optional_apps as stage
 names=['libavformat-dev','libavcodec-dev','libavutil-dev','libswresample-dev']
 pkgs=stage.resolve(names)
-q=Path('/home/hakami55/doveplayer-sdk');q.mkdir(exist_ok=True)
+q=Path.home().joinpath('doveplayer-sdk');q.mkdir(exist_ok=True)
 manifest={}
 for name in names:
     v=pkgs[name];data=urllib.request.urlopen(v.uri.replace('http:','https:'),timeout=40).read()

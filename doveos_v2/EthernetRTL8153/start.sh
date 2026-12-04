@@ -18,6 +18,7 @@ mkdir -p "$R"
 mkdir "$R/launch.lock" 2>/dev/null || exit 0
 trap 'rmdir "$R/launch.lock" 2>/dev/null || :' EXIT
 (cd "$P" && sha256sum -c SHA256SUMS >/dev/null)
+if test -r "$P/owned-macs.conf";then cp "$P/owned-macs.conf" "$R/owned-macs.conf";else rm -f "$R/owned-macs.conf";fi
 cp "$P/ecm-bridge" "$R/ecm-bridge.next"
 cp "$P/service.sh" "$R/service.sh.next"
 chmod 700 "$R/ecm-bridge.next"

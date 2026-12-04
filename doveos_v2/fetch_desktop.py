@@ -8,7 +8,7 @@ import shutil
 import subprocess
 
 HERE = Path(__file__).resolve().parent
-WORK = Path('/home/hakami55/doveos-v2-build')
+WORK = Path.home().joinpath('doveos-v2-build')
 CACHE = WORK / 'desktop-debs'
 STAGE = WORK / 'desktop-extracted'
 RUNTIME = WORK / 'desktop-runtime'

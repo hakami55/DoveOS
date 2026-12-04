@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-SDKROOT=${DOVEOS_SDK_SYSROOT:-/home/hakami55/doveos-gtk-sdk/sysroot}
-LIBROOT=${DOVEOS_RUNTIME:-/home/hakami55/doveos-v2-build/desktop-extracted}
+SDKROOT=${DOVEOS_SDK_SYSROOT:-$HOME/doveos-gtk-sdk/sysroot}
+LIBROOT=${DOVEOS_RUNTIME:-$HOME/doveos-v2-build/desktop-extracted}
 CC=${DOVEOS_CC:-/opt/lapdock-focal-cross/usr/bin/arm-linux-gnueabihf-gcc}
 export PKG_CONFIG_LIBDIR="$SDKROOT/usr/lib/arm-linux-gnueabihf/pkgconfig:$SDKROOT/usr/share/pkgconfig"
 export PKG_CONFIG_SYSROOT_DIR="$SDKROOT"

@@ -3,7 +3,7 @@ import shutil
 import subprocess
 
 HERE = Path(__file__).resolve().parent
-WORK = Path('/home/hakami55/doveos-v2-build')
+WORK = Path.home().joinpath('doveos-v2-build')
 PATCH = WORK / 'desktop-patch'
 PATCH.mkdir(exist_ok=True)
 for part in ('usr/lib/menu-cache','usr/lib/X11','usr/lib/jwm','etc/X11'):

@@ -1,8 +1,8 @@
 from pathlib import Path
 import re,subprocess,shutil,json,hashlib
-q=Path('/mnt/c/vscode/HPlapdock/doveos_v2/doveplayer')
-original=Path('/home/hakami55/doveos-mpv-trial-20261007/bundle')
-out=Path('/home/hakami55/doveplayer-runtime');(out/'lib').mkdir(parents=True,exist_ok=True)
+q=Path(__file__).resolve().parent
+original=Path.home().joinpath('doveos-mpv-trial-20261007/bundle')
+out=Path.home().joinpath('doveplayer-runtime');(out/'lib').mkdir(parents=True,exist_ok=True)
 queue=[q/'doveplayer-core'];seen=set();manifest=[]
 while queue:
     p=queue.pop(0)
@@ -19,7 +19,7 @@ shutil.copytree(original/'copyright',out/'copyright',dirs_exist_ok=True)
 shutil.copyfile(original/'packages.json',out/'packages.json')
 (out/'dependencies.json').write_text(json.dumps(manifest,indent=2))
 size=sum(p.stat().st_size for p in out.rglob('*') if p.is_file())
-image=Path('/home/hakami55/doveplayer-runtime.ext2')
+image=Path.home().joinpath('doveplayer-runtime.ext2')
 subprocess.run(['truncate','-s',str((size//1048576+12)*1048576),str(image)],check=True)
 subprocess.run(['mkfs.ext2','-q','-F','-d',str(out),str(image)],check=True)
 shutil.copyfile(image,q/'runtime.ext2')

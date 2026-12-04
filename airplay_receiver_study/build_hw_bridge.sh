@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
-BASE=/mnt/c/vscode/HPlapdock
+DOVEOS_WORKSPACE=${DOVEOS_WORKSPACE:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)}
+BASE=$DOVEOS_WORKSPACE
 INC="$BASE/hp_lapdock_usb_research/wireless_updater_20260927/decoder_probe/include"
 export PKG_CONFIG_LIBDIR=/usr/lib/arm-linux-gnueabihf/pkgconfig:/usr/share/pkgconfig
 arm-linux-gnueabihf-gcc -O2 -Wall -Wextra -Wno-unused-function \

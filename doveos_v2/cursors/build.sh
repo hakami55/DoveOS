@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-D=/home/hakami55/doveos-v2-build/desktop-extracted
+D=$HOME/doveos-v2-build/desktop-extracted
 P=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 mkdir -p "$P/package"
 export LD_LIBRARY_PATH=/opt/lapdock-focal-cross/usr/lib/x86_64-linux-gnu

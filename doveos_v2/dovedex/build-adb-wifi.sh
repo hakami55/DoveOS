@@ -1,8 +1,9 @@
 #!/bin/sh
 set -eu
-P=/home/hakami55/dovedex-adb-wifi
-SOURCE=/home/hakami55/dovedeX-v01/adb-source
-LIB=/home/hakami55/dovedeX-v01/runtime/usr/lib/arm-linux-gnueabihf/android
+DOVEOS_WORKSPACE=${DOVEOS_WORKSPACE:-$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)}
+P=$HOME/dovedex-adb-wifi
+SOURCE=$HOME/dovedeX-v01/adb-source
+LIB=$HOME/dovedeX-v01/runtime/usr/lib/arm-linux-gnueabihf/android
 mkdir -p "$P"
 cp "$SOURCE/adb/client/main.cpp" "$P/main.cpp"
 python3 - "$P/main.cpp" <<'PY'
@@ -37,6 +38,6 @@ SOURCES="adb/adb_client.cpp adb/bugreport.cpp $P/main.cpp adb/console.cpp adb/co
 /usr/bin/arm-linux-gnueabihf-g++ -std=c++14 -O2 -mno-unaligned-access \
  -I"$P" -Iinclude -Iadb -Ibase/include -Iliblog/include -Ilibcutils/include -D_Nonnull= -D_Nullable= -DADB_VERSION='"DoveDeX TCP-only 8.1.0"' -DADB_HOST=1 -D_GNU_SOURCE \
  $SOURCES -Wl,-rpath-link,"$LIB" -L"$LIB" -l:libadb.so.0 -l:libbase.so.0 -lpthread \
- -o /mnt/c/vscode/HPlapdock/analysis/dovedex-20261003/adb-wifi
-cp "$P/main.cpp" /mnt/c/vscode/HPlapdock/analysis/dovedex-20261003/adb-main-wifi.cpp
-file /mnt/c/vscode/HPlapdock/analysis/dovedex-20261003/adb-wifi
+ -o $DOVEOS_WORKSPACE/analysis/dovedex-20261003/adb-wifi
+cp "$P/main.cpp" $DOVEOS_WORKSPACE/analysis/dovedex-20261003/adb-main-wifi.cpp
+file $DOVEOS_WORKSPACE/analysis/dovedex-20261003/adb-wifi

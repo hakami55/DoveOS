@@ -2,7 +2,7 @@
 from pathlib import Path
 import hashlib, re, shutil, subprocess
 base=Path(__file__).resolve().parent
-runtime=Path('/home/hakami55/doveos-airplay-runtime-20261005')
+runtime=Path.home().joinpath('doveos-airplay-runtime-20261005')
 runtime.mkdir(exist_ok=True)
 (runtime/'lib').mkdir(exist_ok=True)
 (runtime/'plugins').mkdir(exist_ok=True)
@@ -13,7 +13,7 @@ names=['coreelements','app','videoparsersbad','rtp','udp','libav','audioconvert'
        'audioresample','volume','level','playback','autodetect','typefindfunctions',
        'audioparsers','audiotestsrc']
 plugins=[Path('/usr/lib/arm-linux-gnueabihf/gstreamer-1.0')/('libgst'+name+'.so') for name in names]
-plugins.append(Path('/home/hakami55/doveos-airplay-alsa-20261005/root/usr/lib/arm-linux-gnueabihf/gstreamer-1.0/libgstalsa.so'))
+plugins.append(Path.home().joinpath('doveos-airplay-alsa-20261005/root/usr/lib/arm-linux-gnueabihf/gstreamer-1.0/libgstalsa.so'))
 for path in plugins: shutil.copyfile(path,runtime/'plugins'/path.name)
 pending=list(executables.values())+plugins
 roots=[Path('/lib/arm-linux-gnueabihf'),Path('/usr/lib/arm-linux-gnueabihf')]

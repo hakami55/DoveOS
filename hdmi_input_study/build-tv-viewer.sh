@@ -1,8 +1,9 @@
 #!/bin/sh
 set -eu
-B=/mnt/c/vscode/HPlapdock
-S=/home/hakami55/doveos-uvc-20261005/libuvc
-O=/home/hakami55/doveos-uvc-20261005/build
+DOVEOS_WORKSPACE=${DOVEOS_WORKSPACE:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)}
+B=$DOVEOS_WORKSPACE
+S=$HOME/doveos-uvc-20261005/libuvc
+O=$HOME/doveos-uvc-20261005/build
 export LD_LIBRARY_PATH=/opt/lapdock-focal-cross/usr/lib/x86_64-linux-gnu
 resolution_flags=
 target=tv-viewer

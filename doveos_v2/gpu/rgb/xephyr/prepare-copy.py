@@ -1,7 +1,7 @@
 from pathlib import Path
 import shutil
-q=Path('/mnt/c/vscode/HPlapdock/doveos_v2/gpu/rgb/xephyr')
-b=Path('/home/hakami55/doveos-v2-build/xephyr-source')
+q=Path(__file__).resolve().parent
+b=Path.home().joinpath('doveos-v2-build/xephyr-source')
 s=(b/'source/glamor/glamor_copy.c').read_text(encoding='utf-8')
 # Use the native integer texture-copy operation for simple GPU CopyArea.
 # Shader copying remains the fallback for other ROPs and CopyPlane.

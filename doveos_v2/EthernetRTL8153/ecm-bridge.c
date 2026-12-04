@@ -63,7 +63,9 @@ static int prepare(void){
  n=control(0x80,6,0x303,0x409,d,sizeof d);if(n!=26||d[0]!=26||d[1]!=3)return -1;
  char hex[13];for(int i=0;i<12;i++){if(d[3+i*2])return -1;hex[i]=(char)d[2+i*2];}hex[12]=0;
  for(int i=0;i<6;i++){char b[3]={hex[2*i],hex[2*i+1],0},*end;long v=strtol(b,&end,16);if(*end)return -1;mac[i]=(unsigned char)v;}
- static const unsigned char owned_mac[]={0x00,0xe0,0x4c,0x68,0x0c,0xfb};
+ /* Only the owner's adapter: service.sh exports its MAC from owned-macs.conf. */
+ const char *want=getenv("DOVEOS_OWNED_ADAPTER_MAC");unsigned char owned_mac[6];char extra;
+ if(!want||sscanf(want,"%2hhx:%2hhx:%2hhx:%2hhx:%2hhx:%2hhx%c",&owned_mac[0],&owned_mac[1],&owned_mac[2],&owned_mac[3],&owned_mac[4],&owned_mac[5],&extra)!=6){fputs("No owned adapter MAC in owned-macs.conf: refusing changes\n",stderr);return -1;}
  if(memcmp(mac,owned_mac,6))return -1;
  int iface=0;if(ioctl(usb,USBDEVFS_CLAIMINTERFACE,&iface)){perror("claim control");return -1;}claim0=1;
  iface=1;if(ioctl(usb,USBDEVFS_CLAIMINTERFACE,&iface)){perror("claim data");return -1;}claim1=1;

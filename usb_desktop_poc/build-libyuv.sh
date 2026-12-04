@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
-cd /mnt/c/vscode/HPlapdock/usb_desktop_poc/third_party/libyuv
+DOVEOS_WORKSPACE=${DOVEOS_WORKSPACE:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)}
+cd $DOVEOS_WORKSPACE/usb_desktop_poc/third_party/libyuv
 make -B -f linux.mk libyuv.a -j2 \
   CC=/opt/lapdock-focal-cross/usr/bin/arm-linux-gnueabihf-gcc \
   CXX=arm-linux-gnueabihf-g++ \

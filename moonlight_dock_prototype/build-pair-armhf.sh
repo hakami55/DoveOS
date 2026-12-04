@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
-BASE=/mnt/c/vscode/HPlapdock/moonlight_dock_prototype
+DOVEOS_WORKSPACE=${DOVEOS_WORKSPACE:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)}
+BASE=$DOVEOS_WORKSPACE/moonlight_dock_prototype
 arm-linux-gnueabihf-gcc -O2 -Wall -Wextra -Werror \
   -I"$BASE/src/libgamestream" \
   -I"$BASE/src/third_party/moonlight-common-c/src" \

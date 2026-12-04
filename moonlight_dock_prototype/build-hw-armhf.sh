@@ -1,7 +1,8 @@
 #!/bin/sh
 set -eu
-BASE=/mnt/c/vscode/HPlapdock/moonlight_dock_prototype
-INC=/mnt/c/vscode/HPlapdock/hp_lapdock_usb_research/wireless_updater_20260927/decoder_probe/include
+DOVEOS_WORKSPACE=${DOVEOS_WORKSPACE:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)}
+BASE=$DOVEOS_WORKSPACE/moonlight_dock_prototype
+INC=$DOVEOS_WORKSPACE/hp_lapdock_usb_research/wireless_updater_20260927/decoder_probe/include
 python3 "$BASE/build_hw_client.py" "$@"
 arm-linux-gnueabihf-gcc -DVIEW -DPLAY_AUDIO -DDOCK_INPUT -O2 -Wall -Wextra -Werror \
   -march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard \

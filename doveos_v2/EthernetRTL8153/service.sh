@@ -4,7 +4,12 @@ set -u
 PATH=/usr/bin:/bin:/usr/sbin:/sbin;export PATH
 R=/tmp/doveos-rtl8153
 child=;guard=;owns=0
-owned_old(){ test "$(cat /sys/class/net/axdebug0/address 2>/dev/null)" = 00:1e:b5:01:de:8c; }
+# Owned interface MACs come from owned-macs.conf beside start.sh (see owned-macs.conf.example).
+mac_setting(){ v=$({ tr -d '\r' < "$R/owned-macs.conf"; } 2>/dev/null | sed -n "s/^$1=//p" | head -n 1 | tr 'A-F' 'a-f')
+ case $v in [0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]) printf '%s\n' "$v";;esac; }
+ADAPTER_MAC=$(mac_setting ADAPTER_MAC);DOCK_MAC=$(mac_setting DOCK_MAC)
+DOVEOS_OWNED_ADAPTER_MAC=$ADAPTER_MAC;export DOVEOS_OWNED_ADAPTER_MAC
+owned_old(){ test -n "$DOCK_MAC" && test "$(cat /sys/class/net/axdebug0/address 2>/dev/null)" = "$DOCK_MAC"; }
 has_address(){ ip -o -4 addr show dev "$1" 2>/dev/null | grep -q '169.254.77.2/16'; }
 publish(){ printf '%s\n' "$1" > "$R/network.next";mv "$R/network.next" "$R/network"; }
 restore_old(){
@@ -64,7 +69,7 @@ while test ! -f "$R/stop";do
   case "$status" in "pid=$child "*)
    link=$(printf '%s\n' "$status" | sed -n 's/.* link=\([-0-9]*\) .*/\1/p')
    rate=$(printf '%s\n' "$status" | sed -n 's/.* down_bps=\([0-9]*\).*/\1/p')
-   if test "$link" = 1 && test "$(cat /sys/class/net/rtdebug0/address 2>/dev/null)" = 00:e0:4c:68:0c:fb;then
+   if test "$link" = 1 && test -n "$ADAPTER_MAC" && test "$(cat /sys/class/net/rtdebug0/address 2>/dev/null)" = "$ADAPTER_MAC";then
     if ! has_address rtdebug0;then
      owns=1
      if owned_old && has_address axdebug0;then ip addr del 169.254.77.2/16 dev axdebug0 || :;fi

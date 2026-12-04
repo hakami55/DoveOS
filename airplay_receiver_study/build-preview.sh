@@ -1,9 +1,11 @@
 #!/bin/sh
 set -eu
-B=/mnt/c/vscode/HPlapdock
-python3 - <<'PY'
+DOVEOS_WORKSPACE=${DOVEOS_WORKSPACE:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)}
+B=$DOVEOS_WORKSPACE
+python3 - "$B" <<'PY'
+import sys
 from pathlib import Path
-b=Path('/mnt/c/vscode/HPlapdock')
+b=Path(sys.argv[1])
 s=(b/'doveos_v2/dovedex/dovedex-quit.c').read_text()
 s=s.replace('/tmp/dovedex-runtime-v1/session.stop','/tmp/doveos-airplay.stop')
 s=s.replace('/tmp/drmosa-moonlight.stop','/tmp/doveos-airplay.stop')

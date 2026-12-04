@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-SDK=/home/hakami55/doveos-gtk-sdk/sysroot
-LIB=/home/hakami55/doveos-v2-build/desktop-extracted
+SDK=$HOME/doveos-gtk-sdk/sysroot
+LIB=$HOME/doveos-v2-build/desktop-extracted
 CC=/opt/lapdock-focal-cross/usr/bin/arm-linux-gnueabihf-gcc
 export LD_LIBRARY_PATH=/opt/lapdock-focal-cross/usr/lib/x86_64-linux-gnu
 export PKG_CONFIG_LIBDIR="$SDK/usr/lib/arm-linux-gnueabihf/pkgconfig:$SDK/usr/share/pkgconfig"

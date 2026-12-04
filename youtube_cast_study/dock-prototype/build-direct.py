@@ -1,7 +1,7 @@
 """Build an isolated HTTP-to-hardware trial from the established display lease code."""
 from pathlib import Path
 import subprocess, shutil, re
-b=Path('/mnt/c/vscode/HPlapdock')
+b=Path(__file__).resolve().parents[2]
 d=b/'youtube_cast_study/dock-prototype'
 s=(b/'airplay_receiver_study/airplay_hw_bridge.c').read_text()
 s=s.replace('#include "../moonlight_dock_prototype/hw_video.h"', '#include "../../moonlight_dock_prototype/hw_video.h"')
@@ -46,9 +46,9 @@ subprocess.run(['arm-linux-gnueabihf-gcc','-O2','-Wall','-Wno-unused-function','
  str(d/'youtube-direct.c'),*[str(src/'third_party/h264bitstream'/n) for n in ['h264_stream.c','h264_nal.c','h264_sei.c']],*flags,
  '-lm','-lpthread','-ldl','-rdynamic','-o',str(d/'youtube-direct')],env=env,check=True)
 # Only extra HTTP/MP4 plugins and dependencies absent from the existing AirPlay image.
-r=Path('/home/hakami55/doveos-youtube-extra-20261008');r.mkdir(exist_ok=True)
+r=Path.home().joinpath('doveos-youtube-extra-20261008');r.mkdir(exist_ok=True)
 (r/'plugins').mkdir(exist_ok=True);(r/'lib').mkdir(exist_ok=True)
-air=Path('/home/hakami55/doveos-airplay-runtime-20261005')
+air=Path.home().joinpath('doveos-airplay-runtime-20261005')
 pending=[]
 for name in ['soup','isomp4']:
  p=Path('/usr/lib/arm-linux-gnueabihf/gstreamer-1.0')/('libgst'+name+'.so')

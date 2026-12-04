@@ -2,7 +2,7 @@
 set -eu
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-WORK=${DOVEOS_BUILD_DIR:-/home/hakami55/doveos-v2-build}
+WORK=${DOVEOS_BUILD_DIR:-$HOME/doveos-v2-build}
 VERSION=2025.02.18
 BR="$WORK/buildroot-$VERSION"
 mkdir -p "$WORK" "$HERE/artifacts"

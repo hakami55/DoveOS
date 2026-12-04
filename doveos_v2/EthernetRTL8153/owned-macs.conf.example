@@ -1,0 +1,6 @@
+# Copy to owned-macs.conf in DoveOS-v2/EthernetRTL8153/ on the DoveOS USB drive.
+# The Ethernet service only claims the adapter named here and stays off if it is blank.
+# ADAPTER_MAC: your RTL8153 USB Ethernet adapter (printed on its label, or shown by
+#              'ip link' on a PC). DOCK_MAC: the dock's own axdebug0 interface (optional).
+ADAPTER_MAC=
+DOCK_MAC=

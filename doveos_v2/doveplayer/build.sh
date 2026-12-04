@@ -1,10 +1,11 @@
 #!/bin/sh
 set -eu
-B=/mnt/c/vscode/HPlapdock
+DOVEOS_WORKSPACE=${DOVEOS_WORKSPACE:-$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)}
+B=$DOVEOS_WORKSPACE
 Q=$B/doveos_v2/doveplayer
-D=/home/hakami55/doveos-v2-build/desktop-extracted
-F=/home/hakami55/doveos-mpv-trial-20261007/bundle/lib
-H=/home/hakami55/doveplayer-sdk/root/usr/include/arm-linux-gnueabihf
+D=$HOME/doveos-v2-build/desktop-extracted
+F=$HOME/doveos-mpv-trial-20261007/bundle/lib
+H=$HOME/doveplayer-sdk/root/usr/include/arm-linux-gnueabihf
 export LD_LIBRARY_PATH=/opt/lapdock-focal-cross/usr/lib/x86_64-linux-gnu
 CC=/opt/lapdock-focal-cross/usr/bin/arm-linux-gnueabihf-gcc
 CFLAGS='--sysroot=/opt/lapdock-focal-cross -O2 -std=gnu11 -Wall -Wextra -march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard'

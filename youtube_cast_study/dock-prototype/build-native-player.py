@@ -1,7 +1,7 @@
 """Private network-capable DovePlayer variant. Does not alter the local-file app."""
 from pathlib import Path
 import subprocess, os, hashlib, json
-b=Path('/mnt/c/vscode/HPlapdock');d=b/'youtube_cast_study/dock-prototype';q=b/'doveos_v2/doveplayer'
+b=Path(__file__).resolve().parents[2];d=b/'youtube_cast_study/dock-prototype';q=b/'doveos_v2/doveplayer'
 s=(q/'player.c').read_text()
 s=s.replace('static const char *filename;', 'static const char *filename,*audio_filename;')
 s=s.replace('static atomic_int stopping,failed,audio_ready,audio_finished,video_finished;',
@@ -71,7 +71,7 @@ new=''' int eof=0,consecutive_bad=0,window_bad=0,total_bad=0;double error_window
 assert s.count(old)==1,'Review upstream audio decode loop before applying recovery'
 s=s.replace(old,new)
 (d/'cast-player.c').write_text(s)
-f=Path('/home/hakami55/doveos-mpv-trial-20261007/bundle/lib');h=Path('/home/hakami55/doveplayer-sdk/root/usr/include/arm-linux-gnueabihf')
+f=Path.home().joinpath('doveos-mpv-trial-20261007/bundle/lib');h=Path.home().joinpath('doveplayer-sdk/root/usr/include/arm-linux-gnueabihf')
 env=os.environ.copy();env['LD_LIBRARY_PATH']='/opt/lapdock-focal-cross/usr/lib/x86_64-linux-gnu'
 subprocess.run(['/opt/lapdock-focal-cross/usr/bin/arm-linux-gnueabihf-gcc','--sysroot=/opt/lapdock-focal-cross','-O2','-std=gnu11','-Wall','-Wextra','-Wno-deprecated-declarations',
  '-march=armv7-a','-mfpu=neon-vfpv4','-mfloat-abi=hard','-I'+str(q),'-I'+str(h),str(d/'cast-player.c'),'-L'+str(f),'-Wl,-rpath-link,'+str(f),
