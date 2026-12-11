@@ -16,6 +16,8 @@ copy_checked(){
 copy_checked doveos-explorer /tmp/doveos-explorer-runtime/explorer
 copy_checked libz.so.1 /tmp/doveos-explorer-runtime/libz.so.1
 export DISPLAY="${DISPLAY:-:7}" HOME="${HOME:-/root}"
+export DOVEOS_PERSONAL_ROOT=/media/usb0/User
+for name in Documents Downloads Media Pictures Music Videos;do mkdir -p "$DOVEOS_PERSONAL_ROOT/$name";done
 export GTK_PATH="${GTK_PATH:-/tmp/doveos-theme/gtk-modules}"
 export GDK_PIXBUF_MODULE_FILE="${GDK_PIXBUF_MODULE_FILE:-/tmp/doveos-v2-pixbuf.cache}"
 export LD_LIBRARY_PATH="/tmp/doveos-explorer-runtime:${LD_LIBRARY_PATH:-/usr/lib/arm-linux-gnueabihf:/lib/arm-linux-gnueabihf}"

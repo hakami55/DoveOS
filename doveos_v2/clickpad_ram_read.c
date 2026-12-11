@@ -101,6 +101,7 @@ static void battery_sample(void) {
     if(ok)rename("/tmp/doveos-battery-state.new","/tmp/doveos-battery-state");
 }
 #include "backlight_control.h"
+#include "clickpad_switch.h"
 static void lid_wake_request(void) {
     FILE *f=fopen("/tmp/doveos-lid-wake-request","r");if(!f)return;
     double requested=0;int n=fscanf(f,"%lf",&requested);fclose(f);
@@ -200,7 +201,7 @@ int main(int argc, char **argv) {
             unsigned scan=b[5]|((unsigned)b[6]<<8);
             if(scan!=old_scan){fresh=now();old_scan=scan;}
             unsigned x=b[1]|((unsigned)b[2]<<8),y=b[3]|((unsigned)b[4]<<8);
-            int pressed=(b[8]&1) && (b[0]&2) && b[7] && now()-fresh<0.5;
+            int pressed=dove_clickpad_pressed(b,previous,now()-fresh);
             packet[3]=(unsigned char)pressed;
             for(unsigned i=0;i<4;i++)packet[4+i]=(unsigned char)(seq>>(i*8));
             packet[8]=(unsigned char)x;packet[9]=(unsigned char)(x>>8);

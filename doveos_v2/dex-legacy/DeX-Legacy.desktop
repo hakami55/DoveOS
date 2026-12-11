@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=DeX (legacy)
+Comment=Original Samsung DeX for PC over USB
+Icon=/media/usb0/DoveOS-v2/AppIcons/dove-dex-v2.png
+Exec=/tmp/doveos-theme/doveos-open dex-legacy-ui /bin/sh /media/usb0/DoveOS-v2/DeX-Legacy/launch.sh
+Terminal=false
+Categories=Network;Utility;

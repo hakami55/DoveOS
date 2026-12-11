@@ -1,0 +1,55 @@
+--- a/libavformat/mpegts.c
++++ b/libavformat/mpegts.c
+@@ -168,6 +168,7 @@
+     /** filters for various streams specified by PMT + for the PAT and PMT */
+     MpegTSFilter *pids[NB_PID_MAX];
+     int current_pid;
++    int max_packet_size; /* bounded, per-context PES assembly limit */
+ };
+ 
+ #define MPEGTS_OPTIONS \
+@@ -175,6 +176,8 @@
+ 
+ static const AVOption options[] = {
+     MPEGTS_OPTIONS,
++    {"max_packet_size", "maximum assembled PES bytes", offsetof(MpegTSContext, max_packet_size), AV_OPT_TYPE_INT,
++     { .i64 = MAX_PES_PAYLOAD }, 65536, 3 * 1024 * 1024, AV_OPT_FLAG_DECODING_PARAM },
+     {"fix_teletext_pts", "try to fix pts values of dvb teletext streams", offsetof(MpegTSContext, fix_teletext_pts), AV_OPT_TYPE_BOOL,
+      {.i64 = 1}, 0, 1, AV_OPT_FLAG_DECODING_PARAM },
+     {"ts_packetsize", "output option carrying the raw packet size", offsetof(MpegTSContext, raw_packet_size), AV_OPT_TYPE_INT,
+@@ -992,7 +995,7 @@
+     pkt->data = pes->buffer->data;
+     pkt->size = pes->data_index;
+ 
+-    if (pes->total_size != MAX_PES_PAYLOAD &&
++    if (pes->total_size != pes->ts->max_packet_size &&
+         pes->pes_header_size + pes->data_index != pes->total_size +
+         PES_START_SIZE) {
+         av_log(pes->stream, AV_LOG_WARNING, "PES packet size mismatch\n");
+@@ -1171,7 +1174,7 @@
+                     /* NOTE: a zero total size means the PES size is
+                      * unbounded */
+                     if (!pes->total_size)
+-                        pes->total_size = MAX_PES_PAYLOAD;
++                        pes->total_size = ts->max_packet_size;
+ 
+                     /* allocate pes buffer */
+                     pes->buffer = av_buffer_alloc(pes->total_size +
+@@ -1347,7 +1350,7 @@
+                     ret = new_pes_packet(pes, ts->pkt);
+                     if (ret < 0)
+                         return ret;
+-                    pes->total_size = MAX_PES_PAYLOAD;
++                    pes->total_size = ts->max_packet_size;
+                     pes->buffer = av_buffer_alloc(pes->total_size +
+                                                   AV_INPUT_BUFFER_PADDING_SIZE);
+                     if (!pes->buffer)
+@@ -1366,7 +1369,7 @@
+                  * a couple of seconds to milliseconds for properly muxed files.
+                  * total_size is the number of bytes following pes_packet_length
+                  * in the pes header, i.e. not counting the first PES_START_SIZE bytes */
+-                if (!ts->stop_parse && pes->total_size < MAX_PES_PAYLOAD &&
++                if (!ts->stop_parse && pes->total_size < ts->max_packet_size &&
+                     pes->pes_header_size + pes->data_index == pes->total_size + PES_START_SIZE) {
+                     ts->stop_parse = 1;
+                     ret = new_pes_packet(pes, ts->pkt);

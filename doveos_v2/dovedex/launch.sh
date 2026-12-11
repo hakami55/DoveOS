@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 B=/media/usb0/DoveOS-v2/dovedex
-EXPECTED=bb3a4fbeb04f5e5d9037b6671a1ac0dae78545399df10eb8495fc7f31baa73b0
+EXPECTED=000be2118398de98f6ad711c58cabec2668cf31c45935b7d5ab0fd0b9c350ee8
 hash=$(sha256sum "$B/dovedex")
 test "${hash%% *}" = "$EXPECTED" || { echo DOVEDEX_USB_HASH_MISMATCH >&2;exit 2; }
 RAM=/tmp/doveos-dovedex

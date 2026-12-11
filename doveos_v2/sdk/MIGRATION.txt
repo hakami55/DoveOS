@@ -1,0 +1,22 @@
+SDK 1.x to SDK 2 Preview
+=======================
+1. Keep the existing GTK2/GLib runtime and ARM build toolchain.
+2. Copy all SDK headers, not only doveos.h; existing APIs still compile.
+3. Rebuild first. Correct image/dialog painting fixes apply to rebuilt apps.
+4. Adopt dove_window_fit + dove_scroll for bounded defaults/long pages.
+5. Adopt shared layouts/fields/sidebar/task/preferences helpers where useful.
+6. Preserve existing profile paths and backend commands during migration.
+7. Run the Controls Demo and SDK2 tests before publishing a new application.
+8. Ship a checked RAM launcher because the DoveOS USB is mounted noexec.
+
+This is 2.0-preview.1, not a finalized stable 2.0 ABI release.
+There is no shared SDK library/daemon. The C headers compile into each app.
+Unused optional helpers are removed by the optimizing compiler.
+Keep old binaries and preferences for rollback; don't reinstall GTK packages.
+
+First production adopters
+Control Panel: shared scroll layout + window fit + current image/dialog fixes.
+Explorer: shared icon list + window fit + current image/dialog fixes.
+Moonlight: shared scrollable pages + fit + current dropdown/dialog fixes.
+DoveDeX: shared scroll layout + fit + current image/dialog fixes.
+Existing streaming/decoder/audio backends are not part of this SDK migration.

@@ -161,6 +161,10 @@ int dove_present_poll(void){
  * keeps its per-slot dirty bounds even after X11 has consumed its damage. */
 int dove_present_delay_ms(void){
  if(!p.initialized||!getenv("DOVE_RGB_PACE60"))return 16;
+ /* Retained damage cannot be presented while another client owns VOUT.
+  * A past deadline must not turn the X event loop into a busy loop during
+  * that handoff. Keep servicing input and the guardian heartbeat normally. */
+ if(p.session->pause_request||p.session->paused)return 16;
  double delay=(p.next_present-now())*1000;
  if(delay<=0)return p.pending?0:16;int milliseconds=(int)delay+1;return milliseconds<16?milliseconds:16;
 }

@@ -23,6 +23,25 @@ if [ -r "$B/RemoteLink/remote-link.sh" ];then
  }
 fi
 sh "$B/Memory/swap-runtime.sh" stop
+# Bluetooth audio (bluealsa) loads libraries from the desktop root, and the
+# boot reconnect starts it; stop it through its own script first.
+# (2026-11-09: restart refused with "Still busy: /tmp/doveos-v2-root".)
+if test -r /media/usb0/DrMoSa/Bluetooth/bluetooth-audio.sh;then
+ sh /media/usb0/DrMoSa/Bluetooth/bluetooth-audio.sh stop >/dev/null 2>&1 || :
+fi
+# Every descendant of $1 (children first found by PPid, then theirs).
+# Subshell body: recursion must not overwrite the caller's loop variable.
+descendants()(
+ for c in /proc/[0-9]*;do
+  test "$(awk '{print $4}' "$c/stat" 2>/dev/null)" = "$1" || continue
+  descendants "${c##*/}";echo "${c##*/}"
+ done
+)
+# Long-running USB loggers: the Wi-Fi monitor keeps WiFi/startup.log open on
+# the USB. Its TERM trap runs only after the current wait ends, and since
+# 2026-11-01 that wait is a $(wifi-wait ...) subshell, not sleep, so stop all
+# descendants first (2026-11-09: restart refused, /media/usb0 busy).
+stopped_daemons=
 # Stop the remaining DoveOS-owned USB users, including optional app runtimes.
 for p in /proc/[0-9]*;do
  root=$(readlink "$p/root" 2>/dev/null || :)
@@ -30,10 +49,9 @@ for p in /proc/[0-9]*;do
  case "$root" in /tmp/doveos-optional-root|/tmp/doveos-light-root) kill -TERM "${p##*/}" 2>/dev/null || :;;esac
  case "$cmd" in
   '/tmp/doveos-timekeeper --daemon '*|'/bin/sh /tmp/drmosa-usb-menu-runtime/wifi.sh monitor '*)
-   for child in /proc/[0-9]*;do
-    if test "$(cat "$child/comm" 2>/dev/null)" = sleep && test "$(awk '{print $4}' "$child/stat" 2>/dev/null)" = "${p##*/}";then kill -TERM "${child##*/}" 2>/dev/null || :;fi
-   done
-   kill -TERM "${p##*/}" 2>/dev/null || :;;
+   for child in $(descendants "${p##*/}");do kill -TERM "$child" 2>/dev/null || :;done
+   kill -TERM "${p##*/}" 2>/dev/null || :
+   stopped_daemons="$stopped_daemons ${p##*/}";;
  esac
  exe=$(readlink "$p/exe" 2>/dev/null || :)
  case "$exe" in /tmp/doveos-v2-root/lib/arm-linux-gnueabihf/ld-2.31.so)
@@ -41,6 +59,24 @@ for p in /proc/[0-9]*;do
  esac
 done
 sleep 2
+for pid in $stopped_daemons;do
+ n=0;while kill -0 "$pid" 2>/dev/null && test "$n" -lt 3;do sleep 1;n=$((n+1));done
+ if kill -0 "$pid" 2>/dev/null;then
+  echo "KILLING_USB_DAEMON $pid";for child in $(descendants "$pid");do kill -KILL "$child" 2>/dev/null || :;done;kill -KILL "$pid" 2>/dev/null || :
+ fi
+done
+# Anything still running code from a DoveOS desktop root belongs to DoveOS
+# (it was loaded from the system USB). Name it in the log, TERM, then KILL.
+root_users(){
+ for p in /proc/[0-9]*;do
+  test "${p##*/}" = "$$" && continue
+  grep -qE ' /tmp/doveos-(v2|optional|light)-root/' "$p/maps" 2>/dev/null && echo "${p##*/}"
+ done
+}
+for pid in $(root_users);do echo "STOPPING_ROOT_USER $pid $(cat /proc/$pid/comm 2>/dev/null)";kill -TERM "$pid" 2>/dev/null || :;done
+n=0;while test -n "$(root_users)" && test "$n" -lt 3;do sleep 1;n=$((n+1));done
+for pid in $(root_users);do echo "KILLING_ROOT_USER $pid $(cat /proc/$pid/comm 2>/dev/null)";kill -KILL "$pid" 2>/dev/null || :;done
+sleep 1
 for path in $(awk '$2 ~ /^\/tmp\/doveos-(v2|optional|light)-root(\/|$)/ {p[++n]=$2} END {for(i=n;i>0;i--)print p[i]}' /proc/mounts);do
  umount "$path" || { echo "Still busy: $path. Do not remove USB.";exit 4; }
 done

@@ -19,7 +19,7 @@ typedef struct {
  GtkWidget *window, *address, *search, *details, *icons, *views, *status, *places;
  GtkListStore *store; GtkTreeModelFilter *filter; GtkTreeModel *model;
  GtkToolItem *back, *forward, *up;
- gchar *current, *roots[6]; GPtrArray *history; gint history_at;
+ gchar *current, *roots[7]; GPtrArray *history; gint history_at;
  GCancellable *cancel; GFileMonitor *monitor; guint generation, refresh_timer;
  GHashTable *icon_cache; GPtrArray *clipboard; gboolean cut, hidden, icon_view, closed, operating, loading;
  guint count; guint64 bytes;
@@ -325,10 +325,10 @@ static void ui(void) {
  GtkWidget *address=dove_panel(TRUE,6);gtk_container_set_border_width(GTK_CONTAINER(address),4);gtk_box_pack_start(GTK_BOX(box),address,FALSE,FALSE,0);dove_add(address,dove_label("Address"));app.address=dove_textbox("");gtk_box_pack_start(GTK_BOX(address),app.address,TRUE,TRUE,0);GtkWidget *go=dove_button("Go");dove_add(address,go);g_signal_connect(app.address,"activate",G_CALLBACK(address_enter),NULL);g_signal_connect_swapped(go,"clicked",G_CALLBACK(gtk_widget_activate),app.address);
  GtkWidget *split=gtk_hpaned_new();gtk_box_pack_start(GTK_BOX(box),split,TRUE,TRUE,0);gtk_paned_set_position(GTK_PANED(split),175);
  GtkWidget *left=dove_panel(FALSE,4);gtk_container_set_border_width(GTK_CONTAINER(left),6);gtk_paned_pack1(GTK_PANED(split),left,FALSE,FALSE);dove_add(left,dove_label("Quick access"));
- GtkListStore *places=gtk_list_store_new(3,GDK_TYPE_PIXBUF,G_TYPE_STRING,G_TYPE_STRING);const gchar *labels[]={"Desktop","Media","Documents","Downloads","USB Drive","File System"};const gchar *images[]={"user-desktop","folder-music","folder-documents","folder-download","drive-removable-media","computer"};
- const gchar *base=g_getenv("DOVEOS_PERSONAL_ROOT");if(!base)base="/media/usb0/DrMoSa";
- app.roots[0]=g_build_filename(g_get_home_dir(),"Desktop",NULL);app.roots[1]=g_build_filename(base,"Media",NULL);app.roots[2]=g_build_filename(base,"Documents",NULL);app.roots[3]=g_build_filename(base,"Downloads",NULL);app.roots[4]=g_strdup("/media/usb0");app.roots[5]=g_strdup("/");
- for(gint i=0;i<6;i++){GtkTreeIter row;gtk_list_store_append(places,&row);gtk_list_store_set(places,&row,0,icon(images[i],16),1,labels[i],2,app.roots[i],-1);}
+ GtkListStore *places=gtk_list_store_new(3,GDK_TYPE_PIXBUF,G_TYPE_STRING,G_TYPE_STRING);const gchar *labels[]={"User","Desktop","Documents","Downloads","Media","USB Drive","File System"};const gchar *images[]={"user-home","user-desktop","folder-documents","folder-download","folder-music","drive-removable-media","computer"};
+ const gchar *base=g_getenv("DOVEOS_PERSONAL_ROOT");if(!base)base="/media/usb0/User";
+ app.roots[0]=g_strdup(base);app.roots[1]=g_build_filename(g_get_home_dir(),"Desktop",NULL);app.roots[2]=g_build_filename(base,"Documents",NULL);app.roots[3]=g_build_filename(base,"Downloads",NULL);app.roots[4]=g_build_filename(base,"Media",NULL);app.roots[5]=g_strdup("/media/usb0");app.roots[6]=g_strdup("/");
+ for(gint i=0;i<7;i++){GtkTreeIter row;gtk_list_store_append(places,&row);gtk_list_store_set(places,&row,0,icon(images[i],16),1,labels[i],2,app.roots[i],-1);}
  app.places=gtk_tree_view_new_with_model(GTK_TREE_MODEL(places));g_object_unref(places);GtkTreeViewColumn *col=gtk_tree_view_column_new();GtkCellRenderer *pix=gtk_cell_renderer_pixbuf_new(),*text=gtk_cell_renderer_text_new();gtk_tree_view_column_pack_start(col,pix,FALSE);gtk_tree_view_column_add_attribute(col,pix,"pixbuf",0);gtk_tree_view_column_pack_start(col,text,TRUE);gtk_tree_view_column_add_attribute(col,text,"text",1);gtk_tree_view_append_column(GTK_TREE_VIEW(app.places),col);gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(app.places),FALSE);gtk_tree_view_set_enable_search(GTK_TREE_VIEW(app.places),FALSE);gtk_box_pack_start(GTK_BOX(left),dove_scrolled(app.places,150,-1),TRUE,TRUE,0);g_signal_connect(app.places,"button-press-event",G_CALLBACK(place_click),NULL);g_signal_connect(app.places,"row-activated",G_CALLBACK(place_activated),NULL);
  GtkWidget *right=dove_panel(FALSE,4);gtk_paned_pack2(GTK_PANED(split),right,TRUE,FALSE);GtkWidget *filterrow=dove_panel(TRUE,6);gtk_container_set_border_width(GTK_CONTAINER(filterrow),4);dove_add(filterrow,dove_label("Filter"));app.search=dove_textbox("");dove_tooltip(app.search,"Find a name in the current folder (Ctrl+F)");gtk_box_pack_start(GTK_BOX(filterrow),app.search,TRUE,TRUE,0);GtkWidget *details=dove_button("Details"),*icons=dove_button("Icons");dove_add(filterrow,details);dove_add(filterrow,icons);g_signal_connect(details,"clicked",G_CALLBACK(action),"details");g_signal_connect(icons,"clicked",G_CALLBACK(action),"icons");gtk_box_pack_start(GTK_BOX(right),filterrow,FALSE,FALSE,0);
  app.store=gtk_list_store_new(COLS,GDK_TYPE_PIXBUF,G_TYPE_STRING,G_TYPE_STRING,G_TYPE_STRING,G_TYPE_STRING,G_TYPE_STRING,G_TYPE_BOOLEAN,G_TYPE_UINT64,G_TYPE_UINT64);app.filter=GTK_TREE_MODEL_FILTER(gtk_tree_model_filter_new(GTK_TREE_MODEL(app.store),NULL));gtk_tree_model_filter_set_visible_func(app.filter,visible,NULL,NULL);app.model=gtk_tree_model_sort_new_with_model(GTK_TREE_MODEL(app.filter));gtk_tree_sortable_set_sort_func(GTK_TREE_SORTABLE(app.model),NAME,sort_name,NULL,NULL);gtk_tree_sortable_set_sort_column_id(GTK_TREE_SORTABLE(app.model),NAME,GTK_SORT_ASCENDING);
@@ -352,5 +352,5 @@ int main(int argc,char **argv) {
   g_printerr("Explorer is still starting. Try again shortly.\n");close(lock);return 3;
  }
  if(reuse(path)){close(lock);return 0;}
- ui();navigate(path?path:app.roots[2],-1);gtk_main();close(lock);return 0;
+ ui();navigate(path?path:app.roots[0],-1);gtk_main();close(lock);return 0;
 }

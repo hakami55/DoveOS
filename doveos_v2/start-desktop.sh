@@ -86,6 +86,9 @@ cleanup(){
   echo SHUTDOWN_DISABLED_RESTARTING_DESKTOP
   printf 'restart\n' > /tmp/doveos-v2-action
  fi
+ if [ -r "$ROOT/IdleGuard/idle-guard.sh" ];then
+  /bin/sh "$ROOT/IdleGuard/idle-guard.sh" stop || :
+ fi
  if [ -f "$ROOT/power-button-host.sh" ];then
   /bin/sh "$ROOT/power-button-host.sh" stop || :
   sleep 1
@@ -266,7 +269,7 @@ if [ "$render" = gpu ];then
  echo 'GPU accelerated X11 desktop (Mali GLES2)' > /tmp/doveos-render-status
  if [ -f /tmp/doveos-rgb-active ];then echo 'GPU accelerated RGB desktop (Mali GLES2, 720p)' > /tmp/doveos-render-status;fi
  rm -f /tmp/doveos-gpu-display-paused /tmp/doveos-gpu-cursor-paused
- # Clear readiness before the child can truncate or write its new session log.
+ # Clear readiness in the parent before the asynchronous child opens its log.
  : > "$ROOT/GPU/desktop/cursor.log"
  /bin/sh "$ROOT/GPU/desktop/gpu-desktop-host.sh" cursor >> "$ROOT/GPU/desktop/cursor.log" 2>&1 &
  gcursor=$!
@@ -317,6 +320,10 @@ if [ -f "$ROOT/power-manager" ];then
 fi
 if [ -f "$ROOT/power-button-host.sh" ];then
  /bin/sh "$ROOT/power-button-host.sh" start || echo POWER_BUTTON_SLEEP_UNAVAILABLE
+fi
+# DOVEOS_NATIVE_IDLE_GUARD_V1
+if [ -r "$ROOT/IdleGuard/idle-guard.sh" ];then
+ /bin/sh "$ROOT/IdleGuard/idle-guard.sh" start || echo NATIVE_IDLE_GUARD_UNAVAILABLE
 fi
 boot_trace desktop_supervision_started
 healthy_ticks=0

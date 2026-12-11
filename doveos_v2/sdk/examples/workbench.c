@@ -84,7 +84,7 @@ int main(int argc,char **argv) {
  if(argc>1&&!strcmp(argv[1],"--dialogs")){dove_sidebar_select(nav,5);gtk_notebook_set_current_page(GTK_NOTEBOOK(book),1);}
  if(argc>1&&!strcmp(argv[1],"--tray-preview")){dove_sidebar_select(nav,5);gtk_notebook_set_current_page(GTK_NOTEBOOK(book),4);gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(check_tray),TRUE);}
  if(argc>1&&!strcmp(argv[1],"--smoke-test")){dove_sidebar_select(nav,5);gtk_status_icon_set_visible(tray,TRUE);busy(NULL,NULL);dove_timer(3500,combined_smoke,NULL);}
- dove_status(app->status,error?error->message:"GTK2 runtime | Native DoveOS theme | SDK 1 APIs retained");g_clear_error(&error);gtk_main();
+ dove_status(app->status,error?error->message:"GTK2 runtime | Native Win98 theme | SDK 1 APIs retained");g_clear_error(&error);gtk_main();
  /* Pending child watches finish even if the window closes while a task runs. */
  while(task)g_main_context_iteration(NULL,TRUE);
  dove_preferences_free(prefs);return exit_result;

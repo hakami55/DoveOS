@@ -5,12 +5,12 @@ RUNTIME=/tmp/drmosa-usb-menu-runtime
 LOG="$ROOT/moonlight.log"
 test -x "$RUNTIME/dock-stream-hw" || { echo RUNTIME_MISSING > "$LOG"; exit 1; }
 test -r "$RUNTIME/keys" || { echo PAIRING_KEYS_MISSING > "$LOG"; exit 1; }
-host=169.254.244.136;width=1920;height=1080;fps=60;bitrate=8000;volume=70;pointer=60;app=881448767;codec=h264;info=0
+host=;width=1920;height=1080;fps=60;bitrate=8000;volume=70;pointer=60;app=881448767;codec=h264;info=0
 if [ -r /tmp/drmosa-moonlight-session ];then
  read host width height fps bitrate volume pointer app codec info < /tmp/drmosa-moonlight-session
  rm -f /tmp/drmosa-moonlight-session
 fi
-case "$host" in ''|*[!0-9.]*) host=169.254.244.136;;esac
+case "$host" in ''|*[!0-9.]*) echo 'Select a connected PC before streaming.' > "$LOG";exit 2;;esac
 case "$width:$height:$fps" in 1920:1080:60|1920:1080:30|1280:720:60) ;; *) width=1920;height=1080;fps=60;;esac
 case "$bitrate" in 3000|5000|8000|10000) ;; *) bitrate=8000;;esac
 case "$volume" in 0|25|50|70|80|90|100) ;; *) volume=70;;esac

@@ -26,6 +26,7 @@
 #include <libyuv/convert_from_argb.h>
 #include "gpu/gpu_backend.h"
 #include "keyboard_settings.h"
+#include "touchpad_gesture.h"
 
 #define W 1280
 #define H 720
@@ -189,6 +190,7 @@ int main(int argc,char **argv){
     XTestGrabControl(display,True);
     XSync(display,False);
     puts("XTEST_SERVER_GRAB_BYPASS_READY");
+    puts("DOVE_TOUCHPAD_HOLD_DRAG_V1");
     int damage_event,damage_error;
     Damage damage=XDamageQueryExtension(display,&damage_event,&damage_error)?XDamageCreate(display,DefaultRootWindow(display),XDamageReportNonEmpty):0;
     int xfd=open("/tmp/doveos-v2-x/Xvfb_screen0",O_RDONLY|O_CLOEXEC);struct stat st;
@@ -231,20 +233,22 @@ int main(int argc,char **argv){
                                   .sin_addr={.s_addr=htonl(INADDR_LOOPBACK)}};
     if(trial_sock<0 || bind(trial_sock,(struct sockaddr*)&trial_addr,sizeof trial_addr)){puts("CLICKPAD_TRIAL_SOCKET_FAILED");return 11;}
     fds[3].fd=trial_sock;
-    long trial_seen=0,trial_press=0;int trial_live=0,trial_button=0;unsigned trial_seq=0;
+    long trial_seen=0;int trial_live=0,trial_button=0;unsigned trial_seq=0;
     puts("CLICKPAD_TRIAL_LISTENING right_zone=x>=2302,y>=1265");
 #else
     const int trial_live=0;
 #endif
     pthread_t hid;if(!pipe(button_pipe)){fcntl(button_pipe[0],F_SETFL,O_NONBLOCK);fcntl(button_pipe[1],F_SETFL,O_NONBLOCK);
         fds[2].fd=button_pipe[0];if(!pthread_create(&hid,NULL,raw_buttons,NULL))pthread_detach(hid);}
-    int touching=0,hx=0,hy=0,tx=0,ty=0,dx=0,dy=0,pdx=0,pdy=0,moving=0,physical=0,two=0,sawtwo=0;
-    int rx=0,ry=0,ctrl=0,alt=0,scroll=0,travel=0;unsigned char buttons=0;
+    DovePad touch={0};
+    int ctrl=0,alt=0;unsigned char buttons=0;
     unsigned char modifiers[KEY_MAX+1]={0};int key_routes[KEY_MAX+1]={0};
     DoveKeyboard keyboard=dove_keyboard_load();long next_keyboard_check=0;
-    long touched=0,nextframe=0,deadline=argc>1?milliseconds()+atoi(argv[1])*1000L:0;
+    long nextframe=0,deadline=argc>1?milliseconds()+atoi(argv[1])*1000L:0;
     unsigned frames=0,slot=1;unsigned char used[4]={0};
     int renderer_checked=0,external_active=0;
+    long external_owner=0,next_external_check=0,release_retry=0,last_present=0;
+    int cur_x=-1,cur_y=-1,last_x=-2,last_y=-2;unsigned long cur_serial=0,last_serial=0;
     long measured=milliseconds(),copy_ms=0,convert_ms=0;unsigned measured_frames=0;
     int scroll_reversed=reverse_scroll(),busy=0,power_blank=0,previous_blank=0;long next_scroll_check=milliseconds()+5000,next_busy_check=0,next_power_check=0;
     XTestFakeMotionEvent(display,-1,W/2,H/2,CurrentTime);XFlush(display);
@@ -268,13 +272,22 @@ int main(int argc,char **argv){
                     printf("CLICKPAD_TRIAL_BUTTON button=%d x=%u y=%u\n",next,x,y);
                     trial_button=next;
                 }
-                if(p[3]){physical=1;trial_press=trial_seen;}
+                if(p[3])touch.physical=1;
             }
         }
         if(trial_live&&milliseconds()-trial_seen>250){
             if(trial_button)button(display,(unsigned)trial_button,0);
-            trial_button=0;trial_live=0;physical=1;puts("CLICKPAD_TRIAL_EXPIRED_ORIGINAL_BUTTONS_RESTORED");
+            trial_button=0;trial_live=0;touch.physical=1;puts("CLICKPAD_TRIAL_EXPIRED_ORIGINAL_BUTTONS_RESTORED");
         }
+#endif
+        if(fds[2].revents&POLLIN){unsigned char state;while(read(fds[2].fd,&state,1)==1){
+            unsigned changed=buttons^state;if(!trial_live){if(changed&1)button(display,1,(state&1)!=0);if(changed&2)button(display,3,(state&2)!=0);}
+            if(state)touch.physical=1;
+            buttons=state;}}
+#ifdef CLICKPAD_RAM_TRIAL
+        dove_pad_hold(&touch,trial_live?trial_button:buttons,milliseconds());
+#else
+        dove_pad_hold(&touch,buttons,milliseconds());
 #endif
         for(int device=0;device<2;device++)if(fds[device].revents&POLLIN){
             struct input_event ev;
@@ -291,41 +304,31 @@ int main(int argc,char **argv){
                     keyboard_dispatch(display,action,ev.value!=0);
                     if(!ev.value)key_routes[ev.code]=0;
                 }else if(device){
-                    if(ev.type==EV_KEY&&ev.code==BTN_TOUCH){
-                        if(ev.value){touching=1;hx=hy=dx=dy=pdx=pdy=moving=physical=sawtwo=scroll=travel=rx=ry=0;touched=milliseconds();}
-                        else if(touching){
-#ifdef CLICKPAD_RAM_TRIAL
-                            if(trial_live&&(trial_button||milliseconds()-trial_press<150))physical=1;
-#endif
-                            if(!moving&&!physical&&!scroll&&travel<80&&milliseconds()-touched<700){click(display,sawtwo?3:1);}
-                            touching=0;hx=hy=dx=dy=0;}
-                    }else if(ev.type==EV_KEY&&ev.code==BTN_TOOL_DOUBLETAP){two=ev.value!=0;if(two){sawtwo=1;dx=dy=0;}}
-                    else if(ev.type==EV_ABS&&touching&&ev.code==ABS_X){if(hx){dx+=ev.value-tx;travel+=abs(ev.value-tx);}tx=ev.value;hx=1;}
-                    else if(ev.type==EV_ABS&&touching&&ev.code==ABS_Y){if(hy){dy+=ev.value-ty;travel+=abs(ev.value-ty);}ty=ev.value;hy=1;}
-                    else if(!trial_live&&!raw_buttons_ready&&ev.type==EV_KEY&&(ev.code==BTN_LEFT||ev.code==BTN_RIGHT)){button(display,ev.code==BTN_LEFT?1:3,ev.value!=0);if(ev.value)physical=1;}
-                    else if(ev.type==EV_SYN&&ev.code==SYN_REPORT){
-                        if(two){pdy+=dy;while(abs(pdy)>=30){click(display,pdy>0?(scroll_reversed?4:5):(scroll_reversed?5:4));pdy+=pdy>0?-30:30;scroll=1;}}
-                        else if(!sawtwo){if(!moving){pdx+=dx;pdy+=dy;int dist=abs(pdx)+abs(pdy);
-                            if(dist>=28){moving=1;dx=pdx*(dist-28)/dist;dy=pdy*(dist-28)/dist;}else dx=dy=0;}
-                            if(moving){rx+=dx*60;ry+=dy*60;int mx=rx/100,my=ry/100;rx-=mx*100;ry-=my*100;
-                                if(mx||my)XTestFakeRelativeMotionEvent(display,mx,my,CurrentTime);}}
-                        dx=dy=0;
+                    if(!trial_live&&!raw_buttons_ready&&ev.type==EV_KEY&&(ev.code==BTN_LEFT||ev.code==BTN_RIGHT)){
+                        unsigned bit=ev.code==BTN_LEFT?1:2;
+                        if(ev.value)buttons|=bit;else buttons&=(unsigned char)~bit;
+                        button(display,ev.code==BTN_LEFT?1:3,ev.value!=0);
+                        dove_pad_hold(&touch,buttons,milliseconds());
                     }
+                    DovePadOutput motion=dove_pad_event(&touch,ev.type,ev.code,ev.value,milliseconds(),scroll_reversed);
+                    if(motion.x||motion.y)XTestFakeRelativeMotionEvent(display,motion.x,motion.y,CurrentTime);
+                    if(motion.tap)click(display,(unsigned)motion.tap);
+                    while(motion.wheel){click(display,motion.wheel>0?4:5);motion.wheel+=motion.wheel>0?-1:1;}
                 }
             }
         }
-        if(fds[2].revents&POLLIN){unsigned char state;while(read(fds[2].fd,&state,1)==1){
-            unsigned changed=buttons^state;if(!trial_live){if(changed&1)button(display,1,(state&1)!=0);if(changed&2)button(display,3,(state&2)!=0);}
-            if(state)physical=1;
-            buttons=state;}}
         XFlush(display);long now=milliseconds();
         /* The phone decoder can own VOUT while this process continues input.
            Validate a live owner; an abandoned request never hides the desktop. */
-        long external_owner=0;FILE *external_file=fopen("/tmp/doveos-direct-display","r");
-        if(external_file){if(fscanf(external_file,"%ld",&external_owner)!=1)external_owner=0;fclose(external_file);}
+        if(now>=next_external_check){
+            external_owner=0;FILE *external_file=fopen("/tmp/doveos-direct-display","r");
+            if(external_file){if(fscanf(external_file,"%ld",&external_owner)!=1)external_owner=0;fclose(external_file);}
+            next_external_check=now+50;
+        }
         int external=external_owner>1&&external_owner<4194304&&!kill((pid_t)external_owner,0);
         if(external&&!external_active){
-            if((unsigned)vstop()!=0x10000000u){puts("DIRECT_DISPLAY_RELEASE_FAILED");continue;}
+            if(now<release_retry)continue;
+            if((unsigned)vstop()!=0x10000000u){puts("DIRECT_DISPLAY_RELEASE_FAILED");release_retry=now+500;continue;}
             for(int i=0;i<count;i++)release(&buffers[i]);
             deinit();dlclose(lib);lib=NULL;memset(buffers,0,sizeof buffers);count=0;external_active=1;
             FILE *ack=fopen("/tmp/doveos-direct-display.ready","w");if(ack){fprintf(ack,"%ld\n",external_owner);fclose(ack);}
@@ -348,7 +351,11 @@ int main(int argc,char **argv){
             for(int i=0;i<4;i++){buffers[i].width=W;buffers[i].height=H;buffers[i].stride=W;buffers[i].aligned_height=H;
                 if(alloc(&buffers[i])||!buffers[i].data||buffers[i].bytes<W*H*3/2)break;
                 count++;}
-            if(count!=4||(unsigned)force()!=0x10000000u){puts("DIRECT_DISPLAY_RESTORE_FAILED");break;}
+            if(count!=4||(unsigned)force()!=0x10000000u){
+                puts("DIRECT_DISPLAY_RESTORE_FAILED");
+                for(int i=0;i<count;i++)release(&buffers[i]);
+                deinit();break;
+            }
             external_active=0;memset(used,0,sizeof used);slot=1;frames=0;measured_frames=0;measured=now;nextframe=0;
             unlink("/tmp/doveos-direct-display.ready");puts("DIRECT_DISPLAY_DESKTOP_RESTORED");
         }
@@ -406,8 +413,14 @@ int main(int argc,char **argv){
             unsigned b=(color&255)+((*p&255)*(255-alpha)+127)/255;*p=(r<<16)|(g<<8)|b;
             }
             if(busy)cursor_pattern(canvas,px+18,py+6,busy_hourglass,16);
+            cur_x=px;cur_y=py;cur_serial=cursor?cursor->cursor_serial:0;
             if(cursor)XFree(cursor);
         }
+        /* Idle desktop: skip the full-frame copy and VOUT submit, but keep a
+           slow keepalive so VOUT always holds a recent frame. */
+        int same_cursor=cur_x==last_x&&cur_y==last_y&&cur_serial==last_serial;
+        last_x=cur_x;last_y=cur_y;last_serial=cur_serial;
+        if(!changed&&same_cursor&&!busy&&renderer_checked&&frames&&now-last_present<250)continue;
         converted=milliseconds();copy_ms+=converted-begin;
         left&=~1;top&=~1;right=(right+1)&~1;bottom=(bottom+1)&~1;
         vo_buffer *v=&buffers[chosen];
@@ -429,7 +442,7 @@ present_power_frame:
             /* VOUT carries the complete, continuously updated desktop. A
                snapshot in fb0 would remain over it after windows close. */
             if(!frames){memset(fb,0,W*H*4);__sync_synchronize();}
-            used[chosen]=1;frames++;
+            used[chosen]=1;frames++;last_present=now;
         }
         if(milliseconds()-measured>=5000){long elapsed=milliseconds()-measured;unsigned n=frames-measured_frames;
             printf("TIMING fps=%.1f copy_cursor_ms=%.2f convert_ms=%.2f frames=%u\n",n*1000.0/elapsed,n?copy_ms/(double)n:0,n?convert_ms/(double)n:0,frames);

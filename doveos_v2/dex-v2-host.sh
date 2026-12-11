@@ -4,7 +4,7 @@ set -u
 ROOT=/media/usb0/DoveOS-v2
 RUNTIME=/tmp/drmosa-usb-menu-runtime
 LOG="$ROOT/dex.log"
-receiver= monitor= input= watchdog= route_applied=0 mouse_route_applied=0
+receiver= monitor= input= watchdog= route_applied=0 mouse_route_applied=0 p2p_was_paused=0
 native(){ "$RUNTIME/lib/ld-linux-armhf.so.3" --library-path "$RUNTIME/lib:/usr/lib:/lib" "$@"; }
 status(){ printf '%s\n' "$1" > /tmp/doveos-dex-status.next; mv /tmp/doveos-dex-status.next /tmp/doveos-dex-status; }
 restore(){
@@ -28,11 +28,17 @@ restore(){
   while kill -0 "$monitor" 2>/dev/null && [ "$ticks" -lt 3 ];do ticks=$((ticks+1));sleep 1;done
   kill -9 "$monitor" 2>/dev/null || :
  fi
- wpa_cli -i p2p0 disconnect >/tmp/doveos-dex-disconnect.log 2>&1 || :
+ wpa_cli -p /var/run/wpa_supplicant -i p2p0 disconnect >/tmp/doveos-dex-disconnect.log 2>&1 || :
  # The HP receiver tears down its video plane asynchronously after disconnect.
  # Let it finish before the desktop allocates and starts its own video buffers.
  echo DEX_WAITING_FOR_VIDEO_TEARDOWN >> "$LOG"
  sleep 6
+ if [ "$p2p_was_paused" = 1 ];then
+  if wpa_cli -p /var/run/wpa_supplicant -i p2p0 p2p_set disabled 1 2>/dev/null | grep -q '^OK$';then
+   wpa_cli -p /var/run/wpa_supplicant -i p2p0 p2p_stop_find >/dev/null 2>&1 || :
+   echo DEX_DISCOVERY_PAUSE_RESTORED >> "$LOG"
+  else echo DEX_DISCOVERY_PAUSE_RESTORE_FAILED >> "$LOG";fi
+ fi
  printf 'bt\n' >/proc/aeiudp
  rm -f /tmp/doveos-dex.stop /tmp/doveos-dex-host.pid /tmp/doveos-dex-input.ready
  status "Returned to DoveOS"
@@ -41,7 +47,9 @@ restore(){
 }
 start_input(){
  [ "$(sha256sum /usr/local/bin/IMS_Modules/wfd_dfb | cut -d ' ' -f 1)" = cb3b26154ce5f07113c614a2d7f03c59ac113333340f96966c31f9e7cdb295c2 ] || return 1
- cp "$ROOT/dex-input" /tmp/doveos-dex-input || return 1
+ cp "$dex_pointer_file" /tmp/doveos-dex-input || return 1
+ [ "$(sha256sum /tmp/doveos-dex-input | cut -d ' ' -f1)" = "$dex_pointer_hash" ] || return 1
+ echo "DEX_MOUSE_UPDATE_MS=$dex_pointer_ms" >> "$LOG"
  cp "$ROOT/dex-keyboard-route" /tmp/doveos-dex-keyboard-route || return 1
  chmod 700 /tmp/doveos-dex-input /tmp/doveos-dex-keyboard-route
  native /tmp/doveos-dex-input --check >> "$LOG" 2>&1 || return 1
@@ -75,6 +83,8 @@ EOF
  watchdog=$!
  return 0
 }
+. "$ROOT/DeX-Legacy/wireless-pointer.sh" || exit 2
+dex_pointer_select "$ROOT" || { status "Wireless DeX mouse component unavailable";exit 2; }
 receiver=$(pidof wfd_dfb 2>/dev/null || :)
 case "$receiver" in ''|*[!0-9]*) status "HP receiver unavailable - restart the dock";exit 1;;esac
 test -r "$ROOT/moonlight-quit-combo" || exit 2
@@ -83,6 +93,16 @@ echo DEX_HANDOFF_STARTED > "$LOG"
 echo $$ > /tmp/doveos-dex-host.pid
 rm -f /tmp/doveos-dex.stop
 trap restore EXIT INT TERM HUP
+test ! -e /tmp/doveos-wifi/hp-discovery-paused || p2p_was_paused=1
+# The station manager normally disables idle HP P2P discovery. The live host
+# lease above now protects it; enable the existing P2P service for this session.
+if ! wpa_cli -p /var/run/wpa_supplicant -i p2p0 p2p_set disabled 0 2>/dev/null | grep -q '^OK$';then
+ status "Wireless DeX discovery could not be enabled";echo DEX_DISCOVERY_ENABLE_FAILED >> "$LOG";exit 1
+fi
+if ! wpa_cli -p /var/run/wpa_supplicant -i p2p0 p2p_listen 180 2>/dev/null | grep -q '^OK$';then
+ status "Wireless DeX discovery could not listen";echo DEX_DISCOVERY_LISTEN_FAILED >> "$LOG";exit 1
+fi
+echo DEX_DISCOVERY_ENABLED >> "$LOG"
 cp "$ROOT/moonlight-quit-combo" /tmp/doveos-dex-quit
 chmod 700 /tmp/doveos-dex-quit
 "$RUNTIME/lib/ld-linux-armhf.so.3" --library-path "$RUNTIME/lib" /tmp/doveos-dex-quit --stop-file /tmp/doveos-dex.stop >> "$LOG" 2>&1 &

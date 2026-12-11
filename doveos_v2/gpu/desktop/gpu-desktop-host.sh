@@ -74,6 +74,13 @@ case "${1:-}" in
   ;;
  input)
   I=$P/gpu-input;[ "$screen" != 960x540 ] || I=$Q/gpu-input
+  # Keep input fixes independent of the sealed GPU/display runtime image.
+  if [ -f "$B/input/gpu-input" ] && (cd "$B/input";sha256sum -c files.sha256) >/dev/null 2>&1;then
+   I=/tmp/doveos-gpu-input
+   cp "$B/input/gpu-input" "$I.new.$$"
+   chmod 700 "$I.new.$$"
+   mv "$I.new.$$" "$I"
+  fi
   exec "$M/lib/ld-linux-armhf.so.3" --library-path "$M/usr/lib/arm-linux-gnueabihf:$M/lib/arm-linux-gnueabihf:/tmp/drmosa-usb-menu-runtime/lib:/usr/lib:/lib" "$I"
   ;;
  cursor)

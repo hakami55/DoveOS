@@ -11,7 +11,7 @@ static const char dove_sdk_build_version[] __attribute__((used)) = "DoveOS SDK "
 #define DOVEOS_SDK_VERSION_MAJOR 2
 #define DOVEOS_SDK_VERSION_MINOR 0
 /* GTK controls inherit the session theme. Native JWM decorations supply the
- * shared DoveOS title bar, window controls, gray frame and taskbar button. */
+ * shared Win98 title bar, window controls, gray frame and taskbar button. */
 static inline GtkWidget *dove_window(const char *title,int width,int height){GtkWidget *w=gtk_window_new(GTK_WINDOW_TOPLEVEL);gtk_window_set_decorated(GTK_WINDOW(w),TRUE);gtk_window_set_title(GTK_WINDOW(w),title);gtk_window_set_default_size(GTK_WINDOW(w),width,height);return w;}
 #include "dove_image.h"
 /* Classic message boxes remain native dialogs: normal focus, modal ownership,
@@ -32,7 +32,7 @@ static inline void dove_dialog_style(GtkWidget *dialog,GtkWindow *parent,const c
  }
  g_list_free(buttons);
 }
-static inline GtkWidget *dove_label(const char *text){GtkWidget *w=gtk_label_new(text);gtk_misc_set_alignment(GTK_MISC(w),0,0.5);gtk_label_set_line_wrap(GTK_LABEL(w),TRUE);return w;}
+#include "dove_label.h"
 static inline void dove_add(GtkWidget *box,GtkWidget *w){gtk_box_pack_start(GTK_BOX(box),w,FALSE,FALSE,4);}
 static inline GtkWidget *dove_messagebox(GtkWindow *parent,const char *text,GtkMessageType type,GtkButtonsType buttons);
 static inline void dove_message(GtkWindow *parent,const char *text){GtkWidget *dialog=dove_messagebox(parent,text,GTK_MESSAGE_INFO,GTK_BUTTONS_OK);gtk_dialog_run(GTK_DIALOG(dialog));gtk_widget_destroy(dialog);}
@@ -83,13 +83,13 @@ static inline GtkWidget *dove_messagebox(GtkWindow *parent,const char *text,GtkM
  dove_dialog_style(w,parent,NULL);
  gint response=buttons==GTK_BUTTONS_OK||buttons==GTK_BUTTONS_OK_CANCEL?GTK_RESPONSE_OK:buttons==GTK_BUTTONS_YES_NO?GTK_RESPONSE_YES:buttons==GTK_BUTTONS_CLOSE?GTK_RESPONSE_CLOSE:buttons==GTK_BUTTONS_CANCEL?GTK_RESPONSE_CANCEL:GTK_RESPONSE_NONE;
  if(response!=GTK_RESPONSE_NONE){
-  /* GTK's Unix default puts Cancel/No first. DoveOS puts OK/Yes first. */
+  /* GTK's Unix default puts Cancel/No first. Win98 puts OK/Yes first. */
   GtkWidget *first=gtk_dialog_get_widget_for_response(GTK_DIALOG(w),response);
   if(first)gtk_box_reorder_child(GTK_BOX(GTK_DIALOG(w)->action_area),first,0);
   gtk_dialog_set_default_response(GTK_DIALOG(w),response);
  }return w;
 }
-/* DoveOS combinations extend the existing GtkButtonsType API. */
+/* Windows 98 combinations extend the existing GtkButtonsType API. */
 typedef enum {DOVE_BUTTONS_OK,DOVE_BUTTONS_OK_CANCEL,DOVE_BUTTONS_YES_NO,DOVE_BUTTONS_YES_NO_CANCEL,DOVE_BUTTONS_RETRY_CANCEL,DOVE_BUTTONS_ABORT_RETRY_IGNORE,DOVE_BUTTONS_CLOSE,DOVE_BUTTONS_CANCEL,DOVE_BUTTONS_NONE} DoveMessageButtons;
 enum {DOVE_RESPONSE_ABORT=1001,DOVE_RESPONSE_RETRY=1002,DOVE_RESPONSE_IGNORE=1003};
 static inline GtkWidget *dove_messagebox_classic(GtkWindow *parent,const char *text,GtkMessageType type,DoveMessageButtons buttons){

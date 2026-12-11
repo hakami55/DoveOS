@@ -4,6 +4,9 @@ HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 SDKROOT=${DOVEOS_SDK_SYSROOT:-$HOME/doveos-gtk-sdk/sysroot}
 LIBROOT=${DOVEOS_RUNTIME:-$HOME/doveos-v2-build/desktop-extracted}
 CC=${DOVEOS_CC:-/opt/lapdock-focal-cross/usr/bin/arm-linux-gnueabihf-gcc}
+test -x "$CC" || { echo "ARM compiler not found: $CC (set DOVEOS_CC)" >&2; exit 2; }
+test -d "$SDKROOT" || { echo "SDK sysroot not found: $SDKROOT (set DOVEOS_SDK_SYSROOT or run prepare-headers.sh)" >&2; exit 2; }
+test -d "$LIBROOT" || { echo "DoveOS runtime not found: $LIBROOT (set DOVEOS_RUNTIME)" >&2; exit 2; }
 export PKG_CONFIG_LIBDIR="$SDKROOT/usr/lib/arm-linux-gnueabihf/pkgconfig:$SDKROOT/usr/share/pkgconfig"
 export PKG_CONFIG_SYSROOT_DIR="$SDKROOT"
 export LD_LIBRARY_PATH=/opt/lapdock-focal-cross/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}

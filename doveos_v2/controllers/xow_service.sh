@@ -47,6 +47,11 @@ case "${1:-start}" in
  start)
   test ! -e /tmp/doveos-shutting-down && test ! -f "$B/DISABLED" || exit 0
   manager_running && exit 0
+  # DoveOS does not ship Microsoft's adapter firmware; tools/Get-XowFirmware.ps1 installs it.
+  if ! test -r "$B/firmware.bin";then
+   echo 'XOW_FIRMWARE_MISSING: run tools\Get-XowFirmware.ps1 on a PC to add the Xbox adapter firmware to this USB.' > /tmp/doveos-xow-check.log
+   exit 4
+  fi
   (cd "$B" && sha256sum -c wireless.sha256) >/tmp/doveos-xow-check.log 2>&1 || exit 2
   mkdir -p "$R" || exit 2
   for f in xow firmware.bin libstdc++.so.6;do

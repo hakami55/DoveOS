@@ -22,11 +22,24 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include "vlc_rtk_protocol.h"
+#include "keyboard-hid.h"
 static GtkWidget *window,*area,*label;
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 static _Atomic int video=-1,control=-1,decoder=-1,ended;
 static int ready,failed,direct;
+static int panel_feature,panel_initial_sent,panel_restore_needed,panel_key;
+static void send_control(unsigned char *message,size_t length);
+static void phone_panel(int on){
+ unsigned char packet[2]={10,(unsigned char)!!on}; /* scrcpy 4.1 SET_DISPLAY_POWER */
+ if(control<0||ended)return;
+ send_control(packet,sizeof packet);
+ if(!on)panel_restore_needed=1;
+ printf("DOVEDEX_PHONE_PANEL_REQUESTED on=%d\n",!!on);fflush(stdout);
+}
 static unsigned width,height,frames,shown,buttons;
+static int keyboard_uhid;
+static _Atomic int keyboard_created;
+static struct dove_hid_state hid_keys;
 static int view_x,view_y,view_w=640,view_h=360;
 static const unsigned dw=640,dh=360;
 static unsigned char *latest,*drawing;
@@ -99,6 +112,21 @@ static void stop_io(void){
  for(unsigned i=0;i<4;i++)if(fds[i]>=0)shutdown(fds[i],SHUT_RDWR);
  pthread_mutex_unlock(&lock);
 }
+static void *receive_control(void *unused){
+ (void)unused;unsigned char type,h[8],data[4096];
+ while(!io(control,&type,1,0)){
+  unsigned size;
+  if(type==0){if(io(control,h,4,0))break;size=be32(h);if(size>(1u<<18))break;}
+  else if(type==1){if(io(control,h,8,0))break;continue;}
+  else if(type==2){if(io(control,h,4,0))break;size=(unsigned)h[2]*256+h[3];if(size>4096)break;}
+  else break;
+  /* Consume keyboard LED/clipboard messages without retaining private data.
+   * Otherwise server output can fill the bidirectional control connection. */
+  int bad=0;while(size){unsigned n=size>sizeof data?sizeof data:size;if(io(control,data,n,0)){bad=1;break;}size-=n;}
+  if(bad)break;
+ }
+ stop_io();return NULL;
+}
 static unsigned char clip(int v){return v<0?0:v>255?255:(unsigned char)v;}
 static void *receive_frames(void *unused){
  if(direct){
@@ -122,7 +150,7 @@ static void *receive_frames(void *unused){
  free(nv);free(rgb);stop_io();return NULL;
 }
 static void *receive_video(void *arg){
- unsigned port=(unsigned)(uintptr_t)arg;unsigned char header[64];pthread_t reader,audio_reader;int started=0,audio_started=0;
+ unsigned port=(unsigned)(uintptr_t)arg;unsigned char header[64];pthread_t reader,audio_reader,control_reader;int started=0,audio_started=0,control_started=0;
  video=connect_tcp(port);if(video<0||io(video,header,1,0)||header[0])goto fail;
  if(audio_fifo){audio_socket=connect_tcp(port);if(audio_socket<0)goto fail;}
  control=connect_tcp(port);if(control<0||io(video,header,64,0)||io(video,header,4,0))goto fail;
@@ -138,6 +166,14 @@ static void *receive_video(void *arg){
  rtk_msg m={.magic=RTK_MAGIC,.type=RTK_INIT,.width=width,.height=height,.flags=direct?(unsigned)is_hevc:(dw<<16)|dh};
  if(io(decoder,&m,sizeof m,1)||io(decoder,&m,sizeof m,0)||m.type!=RTK_ACK)goto fail;
  printf("DOVEDEX_HARDWARE_CONNECTED size=%ux%u output=%ux%u direct=%d\n",width,height,direct?width:dw,direct?height:dh,direct);fflush(stdout);
+ if(pthread_create(&control_reader,NULL,receive_control,NULL))goto fail;
+ control_started=1;
+ if(keyboard_uhid){
+  uint8_t create[128];unsigned n=dove_hid_create(create);
+  if(io(control,create,n,1))goto fail;
+  keyboard_created=1;
+  puts("DOVEDEX_UHID_KEYBOARD_CREATE_REQUESTED name=DoveDeX_keyboard");fflush(stdout);
+ }
  if(pthread_create(&reader,NULL,receive_frames,NULL))goto fail;
  started=1;
  const char *test_app=getenv("DOVEDEX_TEST_APP");
@@ -158,7 +194,7 @@ static void *receive_video(void *arg){
  }
  free(packet);
 fail:
- pthread_mutex_lock(&lock);failed=frames==0;pthread_mutex_unlock(&lock);stop_io();if(started)pthread_join(reader,NULL);if(audio_started)pthread_join(audio_reader,NULL);return NULL;
+ pthread_mutex_lock(&lock);failed=frames==0;pthread_mutex_unlock(&lock);stop_io();if(started)pthread_join(reader,NULL);if(audio_started)pthread_join(audio_reader,NULL);if(control_started)pthread_join(control_reader,NULL);return NULL;
 }
 static gboolean expose(GtkWidget *w,GdkEventExpose *event,gpointer unused){
  (void)event;(void)unused;
@@ -176,13 +212,24 @@ static gboolean tick(gpointer unused){
  if(!access("/tmp/dovedex-runtime-v1/session.stop",F_OK)){puts("DOVEDEX_PHYSICAL_QUIT_COMBO");gtk_widget_destroy(window);return FALSE;}
  unsigned count;int end,bad;
  pthread_mutex_lock(&lock);if(ready){memcpy(drawing,latest,dw*dh*3);ready=0;shown++;gtk_widget_queue_draw(area);}count=frames;end=ended;bad=failed;pthread_mutex_unlock(&lock);
- if(count&&!end)cursor_update();
+ if(count&&!end){
+  if(panel_feature&&!panel_initial_sent){panel_initial_sent=1;phone_panel(0);}
+  cursor_update();
+ }
  char text[160];snprintf(text,sizeof text,"%s | Hardware frames: %u | Displayed: %u | Sound %s",end?(bad?"Connection failed - see diagnostics":"Disconnected"):"Android desktop",count,shown,audio_fifo?"requested":"off");gtk_label_set_text(GTK_LABEL(label),text);if(end)gtk_widget_destroy(window);return !end;
 }
 static void send_control(unsigned char *message,size_t length){
  if(control<0||ended)return;
  ssize_t n=send(control,message,length,MSG_DONTWAIT|MSG_NOSIGNAL);
  if(n!=(ssize_t)length){fprintf(stderr,"Control queue unavailable; closing session.\n");stop_io();}
+}
+static void keyboard_release(void){
+ if(!keyboard_created)return;
+ memset(&hid_keys,0,sizeof hid_keys);uint8_t report[8]={0},packet[13];
+ dove_hid_input(report,packet);send_control(packet,sizeof packet);
+}
+static gboolean keyboard_focus_out(GtkWidget *w,GdkEventFocus *e,gpointer unused){
+ (void)w;(void)e;(void)unused;keyboard_release();return FALSE;
 }
 static void touch(double x,double y,unsigned action,unsigned button){
  if(!width||!height)return;
@@ -197,24 +244,74 @@ static gboolean click(GtkWidget *w,GdkEventButton *e,gpointer unused){
 }
 static gboolean scroll(GtkWidget *w,GdkEventScroll *e,gpointer unused){
  (void)w;(void)unused;if(!width)return TRUE;
- double sx=CLAMP((e->x-view_x)/view_w,0.0,1.0),sy=CLAMP((e->y-view_y)/view_h,0.0,1.0);unsigned char b[21]={3};put32(b+1,(unsigned)(sx*width));put32(b+5,(unsigned)(sy*height));put16(b+9,width);put16(b+11,height);put16(b+13,e->direction==GDK_SCROLL_LEFT?2048:e->direction==GDK_SCROLL_RIGHT?(uint16_t)-2048:0);put16(b+15,e->direction==GDK_SCROLL_UP?2048:(uint16_t)-2048);put32(b+17,buttons);send_control(b,sizeof b);return TRUE;
+ double sx=CLAMP((e->x-view_x)/view_w,0.0,1.0),sy=CLAMP((e->y-view_y)/view_h,0.0,1.0);unsigned char b[21]={3};put32(b+1,(unsigned)(sx*width));put32(b+5,(unsigned)(sy*height));put16(b+9,width);put16(b+11,height);put16(b+13,e->direction==GDK_SCROLL_LEFT?2048:e->direction==GDK_SCROLL_RIGHT?(uint16_t)-2048:0);put16(b+15,e->direction==GDK_SCROLL_UP?2048:e->direction==GDK_SCROLL_DOWN?(uint16_t)-2048:0);put32(b+17,buttons);send_control(b,sizeof b);return TRUE;
 }
-static unsigned keycode(guint k){
+static unsigned keycode_for(guint k){
  if(k>=GDK_a&&k<=GDK_z)return k-GDK_a+29;
  if(k>=GDK_A&&k<=GDK_Z)return k-GDK_A+29;
  if(k>=GDK_0&&k<=GDK_9)return k-GDK_0+7;
- switch(k){case GDK_space:return 62;case GDK_Return:return 66;case GDK_BackSpace:return 67;case GDK_Tab:return 61;case GDK_Escape:return 111;case GDK_Left:return 21;case GDK_Right:return 22;case GDK_Up:return 19;case GDK_Down:return 20;case GDK_Shift_L:return 59;case GDK_Shift_R:return 60;case GDK_Control_L:return 113;case GDK_Control_R:return 114;case GDK_Alt_L:return 57;case GDK_Alt_R:return 58;default:return 0;}
+ if(k>=GDK_KP_0&&k<=GDK_KP_9)return k-GDK_KP_0+7; /* Android NUMPAD_n depends on its own Num Lock state */
+ if(k>=GDK_F1&&k<=GDK_F12)return k-GDK_F1+131;
+ switch(k){case GDK_space:return 62;case GDK_Return:case GDK_KP_Enter:return 66;case GDK_BackSpace:return 67;case GDK_Tab:return 61;case GDK_Escape:return 111;case GDK_Left:case GDK_KP_Left:return 21;case GDK_Right:case GDK_KP_Right:return 22;case GDK_Up:case GDK_KP_Up:return 19;case GDK_Down:case GDK_KP_Down:return 20;case GDK_Shift_L:return 59;case GDK_Shift_R:return 60;case GDK_Control_L:return 113;case GDK_Control_R:return 114;case GDK_Alt_L:return 57;case GDK_Alt_R:return 58;
+  case GDK_comma:return 55;case GDK_period:case GDK_KP_Decimal:return 56;case GDK_grave:return 68;case GDK_minus:return 69;case GDK_equal:return 70;case GDK_bracketleft:return 71;case GDK_bracketright:return 72;case GDK_backslash:return 73;case GDK_semicolon:return 74;case GDK_apostrophe:return 75;case GDK_slash:return 76;
+  case GDK_KP_Divide:return 154;case GDK_KP_Multiply:return 155;case GDK_KP_Subtract:return 156;case GDK_KP_Add:return 157;
+  case GDK_Delete:case GDK_KP_Delete:return 112;case GDK_Home:case GDK_KP_Home:return 122;case GDK_End:case GDK_KP_End:return 123;case GDK_Page_Up:case GDK_KP_Page_Up:return 92;case GDK_Page_Down:case GDK_KP_Page_Down:return 93;case GDK_Insert:case GDK_KP_Insert:return 124;
+  case GDK_Super_L:return 117;case GDK_Super_R:return 118;case GDK_Menu:return 82;case GDK_Print:return 120;default:return 0;}
+}
+/* Shifted symbols such as ! and @ have no Android keycode. Send the key's
+ * unshifted symbol with the Shift meta state, as a US keyboard does. */
+static unsigned keycode(GdkEventKey *e){
+ unsigned code=keycode_for(e->keyval);guint base;
+ if(!code&&gdk_keymap_translate_keyboard_state(gdk_keymap_get_default(),e->hardware_keycode,0,0,&base,NULL,NULL,NULL))code=keycode_for(base);
+ return code;
 }
 static gboolean key(GtkWidget *w,GdkEventKey *e,gpointer unused){
  (void)w;(void)unused;if((e->state&GDK_MOD1_MASK)&&(e->keyval==GDK_q||e->keyval==GDK_Q)){gtk_widget_destroy(window);return TRUE;}
- unsigned code=keycode(e->keyval);if(!code)return FALSE;unsigned char b[14]={0,e->type==GDK_KEY_PRESS?0:1};put32(b+2,code);
- put32(b+10,((e->state&GDK_SHIFT_MASK)?1:0)|((e->state&GDK_CONTROL_MASK)?4096:0)|((e->state&GDK_MOD1_MASK)?2:0));send_control(b,sizeof b);return TRUE;
+ if(panel_feature){
+  if(e->type==GDK_KEY_RELEASE&&panel_key==(int)e->hardware_keycode){panel_key=0;return TRUE;}
+  if((e->state&GDK_CONTROL_MASK)&&(e->state&GDK_MOD1_MASK)&&(e->keyval==GDK_o||e->keyval==GDK_O)){
+   if(e->type==GDK_KEY_PRESS){keyboard_release();panel_key=(int)e->hardware_keycode;panel_initial_sent=1;phone_panel(!!(e->state&GDK_SHIFT_MASK));}
+   return TRUE;
+  }
+ }
+ if(keyboard_uhid){
+  if(!keyboard_created)return TRUE;
+  if(e->type==GDK_KEY_PRESS&&(e->state&GDK_MOD1_MASK)&&(e->keyval==GDK_k||e->keyval==GDK_K)){
+   keyboard_release();uint8_t settings=15;send_control(&settings,1);return TRUE;
+  }
+  /* X11 synthetic release/press pairs represent auto-repeat. The physical
+   * HID host (Android) handles repeat; keep the key held across that pair. */
+  if(e->type==GDK_KEY_RELEASE){
+   GdkEvent *next=gdk_event_peek();
+   int repeat=next&&next->type==GDK_KEY_PRESS&&next->key.hardware_keycode==e->hardware_keycode&&next->key.time==e->time;
+   if(next)gdk_event_free(next);
+   if(repeat)return TRUE;
+  }
+  unsigned linux_code=e->hardware_keycode>=8?e->hardware_keycode-8:0;
+  uint8_t report[8],packet[13];
+  if(dove_hid_event(&hid_keys,linux_code,e->type==GDK_KEY_PRESS,report)){
+   dove_hid_input(report,packet);send_control(packet,sizeof packet);
+  }
+  return TRUE;
+ }
+ unsigned code=keycode(e);if(!code)return FALSE;unsigned char b[14]={0,e->type==GDK_KEY_PRESS?0:1};put32(b+2,code);
+ /* Caps Lock travels as meta state only; sending its key would toggle Android's own state too. */
+ put32(b+10,((e->state&GDK_SHIFT_MASK)?1:0)|((e->state&GDK_CONTROL_MASK)?4096:0)|((e->state&GDK_MOD1_MASK)?2:0)|((e->state&GDK_MOD4_MASK)?65536:0)|((e->state&GDK_LOCK_MASK)?1048576:0));send_control(b,sizeof b);return TRUE;
 }
-static void close_window(GtkWidget *w,gpointer unused){(void)w;(void)unused;cursor_close();stop_io();gtk_main_quit();}
+static void close_window(GtkWidget *w,gpointer unused){(void)w;(void)unused;keyboard_release();
+ if(keyboard_created){uint8_t destroy[3]={14,0,1};send_control(destroy,sizeof destroy);keyboard_created=0;}
+ if(panel_restore_needed)phone_panel(1); /* server cleanup also restores after a lost connection */
+ cursor_close();stop_io();gtk_main_quit();}
 int main(int argc,char **argv){
  if(argc<2)return 2;
  direct=argc>2&&!strcmp(argv[2],"--direct");
+ const char *panel=getenv("DOVEDEX_PHONE_SCREEN_OFF");
+ if(panel&&strcmp(panel,"0")&&strcmp(panel,"1"))return 2;
+ panel_feature=panel&&!strcmp(panel,"1");
  audio_fifo=getenv("DOVEDEX_AUDIO_FIFO");
+ const char *keyboard=getenv("DOVEDEX_KEYBOARD");
+ if(keyboard&&strcmp(keyboard,"sdk")&&strcmp(keyboard,"uhid"))return 2;
+ keyboard_uhid=keyboard&&!strcmp(keyboard,"uhid");
  if(audio_fifo&&strcmp(audio_fifo,"/tmp/dovedex-runtime-v1/audio.fifo"))return 2;
  const char *delay=getenv("DOVEDEX_AUDIO_DELAY_MS");
  if(delay){char *last;long ms=strtol(delay,&last,10);if(!*delay||*last||ms<0||ms>250)return 2;audio_delay_ms=(unsigned)ms;}
@@ -223,7 +320,7 @@ int main(int argc,char **argv){
  window=dove_form("DoveDeX - Android desktop",680,425);gtk_window_set_decorated(GTK_WINDOW(window),FALSE);gtk_window_set_keep_above(GTK_WINDOW(window),TRUE);GtkWidget *box=dove_panel(FALSE,0);gtk_container_add(GTK_CONTAINER(window),box);
  area=gtk_drawing_area_new();gtk_widget_set_size_request(area,dw,dh);gtk_widget_set_can_focus(area,TRUE);gtk_widget_add_events(area,GDK_POINTER_MOTION_MASK|GDK_BUTTON_PRESS_MASK|GDK_BUTTON_RELEASE_MASK|GDK_SCROLL_MASK|GDK_KEY_PRESS_MASK|GDK_KEY_RELEASE_MASK);gtk_box_pack_start(GTK_BOX(box),area,TRUE,TRUE,0);
  label=dove_label("Connecting hardware decoder. Ctrl+Alt+Shift+Q returns to DoveOS.");dove_add(box,label);
- g_signal_connect(area,"expose-event",G_CALLBACK(expose),NULL);g_signal_connect(area,"motion-notify-event",G_CALLBACK(motion),NULL);g_signal_connect(area,"button-press-event",G_CALLBACK(click),NULL);g_signal_connect(area,"button-release-event",G_CALLBACK(click),NULL);g_signal_connect(area,"scroll-event",G_CALLBACK(scroll),NULL);g_signal_connect(area,"key-press-event",G_CALLBACK(key),NULL);g_signal_connect(area,"key-release-event",G_CALLBACK(key),NULL);g_signal_connect(window,"destroy",G_CALLBACK(close_window),NULL);
+ g_signal_connect(area,"expose-event",G_CALLBACK(expose),NULL);g_signal_connect(area,"motion-notify-event",G_CALLBACK(motion),NULL);g_signal_connect(area,"button-press-event",G_CALLBACK(click),NULL);g_signal_connect(area,"button-release-event",G_CALLBACK(click),NULL);g_signal_connect(area,"scroll-event",G_CALLBACK(scroll),NULL);g_signal_connect(area,"key-press-event",G_CALLBACK(key),NULL);g_signal_connect(area,"key-release-event",G_CALLBACK(key),NULL);g_signal_connect(window,"destroy",G_CALLBACK(close_window),NULL);g_signal_connect(window,"focus-out-event",G_CALLBACK(keyboard_focus_out),NULL);
  pthread_t worker;if(pthread_create(&worker,NULL,receive_video,(void*)(uintptr_t)port))return 4;gtk_widget_show_all(window);gtk_widget_hide(label);gtk_window_fullscreen(GTK_WINDOW(window));gtk_window_move(GTK_WINDOW(window),0,0);gtk_window_resize(GTK_WINDOW(window),gdk_screen_width(),gdk_screen_height());gtk_widget_grab_focus(area);g_timeout_add(16,tick,NULL);gtk_main();stop_io();pthread_join(worker,NULL);
  printf("DOVEDEX_VIEWER_END frames=%u shown=%u\n",frames,shown);return frames?0:5;
 }

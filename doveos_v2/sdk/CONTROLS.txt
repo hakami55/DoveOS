@@ -1,0 +1,137 @@
+DoveOS SDK 2 Preview - control reference
+================================
+Target: GTK 2.24 on the current ARMHF DoveOS v2 desktop.
+Include doveos.h. All controls inherit the installed GTK theme.
+There is no form designer or new interpreter in this release.
+
+Pointer         dove_pointer(widget, GDK_LEFT_PTR/GDK_WATCH/GDK_HAND2)
+                Set after the widget is realized; FALSE means no window yet.
+1 Form          dove_form(title, width, height); dove_window remains supported
+2 Label         dove_label(text)
+3 TextBox       dove_textbox(text); GTK_ENTRY for value/password/input limits
+4 TextArea      dove_textarea(text); GTK_TEXT_VIEW and its GtkTextBuffer
+5 Button        dove_button(text); connect the clicked signal
+6 CheckBox      dove_checkbox(text, checked)
+7 RadioButton   dove_radiobutton(previous_radio_or_NULL, text)
+8 GroupBox      dove_groupbox(title); add one layout container inside
+9 Panel         dove_panel(horizontal, spacing); dove_add packs a child
+10 PictureBox   dove_picturebox(filename); framed image, native-size display
+11 Image        dove_image(filename_or_NULL); GtkImage, native-size display
+12 ComboBox     dove_combobox(items, count, selected_index)
+13 ListBox      dove_listbox(items, count); one-column GtkTreeView
+14 ListView     dove_listview(model, column_titles, count)
+15 TreeView     dove_treeview(tree_model, first_column_title)
+16 TabControl   dove_tabs(); dove_tab_add(tabs, page, title)
+17 ProgressBar  dove_progressbar(fraction_0_to_1)
+18 Slider       dove_slider(horizontal, min, max, step)
+19 HScrollBar   dove_hscrollbar(value, min, max, step, page_size)
+20 VScrollBar   dove_vscrollbar(value, min, max, step, page_size)
+21 MenuBar      dove_menubar(); dove_menuitem(text_with_optional_mnemonic)
+22 ContextMenu  dove_contextmenu(); gtk_menu_popup on button 3
+23 ToolBar      dove_toolbar(); dove_toolbutton(label, GTK_STOCK_icon_or_NULL)
+24 StatusBar    dove_statusbar(); dove_status(bar, text)
+25 Timer        dove_timer(interval_ms, callback, data); dove_timer_stop(id)
+26 MessageBox   dove_messagebox(parent, text, type, buttons); or dove_message
+27 OpenFileDialog  dove_openfiledialog(parent, title)
+28 TrayIcon     dove_trayicon(filename, tooltip); returns GtkStatusIcon*
+               visible(), embedded(), popup(), destroy() helpers use the
+               dove_trayicon_ prefix. Standard XEmbed system tray beside clock.
+29 Line         dove_line(horizontal); a native separator widget
+
+Useful extras
+-------------
+NumberBox       dove_numberbox(min, max, step)
+ToolTip         dove_tooltip(widget, text)
+SaveFileDialog  dove_savefiledialog(parent, title), overwrite confirmation on
+ScrollPanel     dove_scrolled(child, width, height); automatic scrollbars
+Version         DOVEOS_SDK_VERSION = "2.0-preview.1"; integer MAJOR/MINOR macros
+
+GTK conventions and limitations
+------------------------------
+- Use g_signal_connect with ordinary GTK signals. The kit does not replace GTK.
+- ListView text columns must correspond to string columns in your model.
+  For icons, checkboxes, sorting or other column types, add GTK cell renderers.
+- ListBox is the GTK2 equivalent built with TreeView; GTK3 GtkListBox is absent.
+- View widgets retain their model; the caller may unref its model after creation.
+- Container widgets own added widgets. Dialog callers must destroy the dialog
+  after gtk_dialog_run. dove_message() already destroys its own dialog.
+- Unref GtkStatusIcon on exit, and remove active timers before freeing their data.
+  Return FALSE from a timer callback to stop it; do not remove an expired ID.
+- GTK's periodic timers schedule GUI work; they are not exact real-time timers.
+- Scrollbar max is content extent; final offset is max minus page_size.
+- Images show at native size. Scale large images beforehand with GdkPixbuf;
+  do not load a full-resolution photo just to display a tiny icon on this dock.
+- Add MenuItems using gtk_menu_shell_append. Add ToolItems using
+  gtk_toolbar_insert. Toolbar items are GtkToolItem*, not GtkWidget* buttons.
+- Tray icons require an XEmbed tray host. SDK 1.1's DoveOS theme adds JWM Dock;
+  existing network, volume and battery indicators retain their current controls.
+- Open/Save dialogs return a filename after acceptance; they do not copy files.
+- Native modal dialogs are fine for a deliberate user action; network operations
+  and hardware commands must use asynchronous helpers or child watches.
+
+Demo checks
+-----------
+Controls: textbox, checkbox, radio buttons, combo, number, slider/progress.
+Dialogs: MessageBox, OpenFileDialog and SaveFileDialog (no file writes).
+Layout: multiline text, GroupBox, Panel, Image, PictureBox and separator lines.
+Lists & Tree: list selection and expandable tree branches.
+Pointer & Tray: two-second busy cursor, scrollbars, right-click context menu,
+               optional tray icon and one-second timer. Close cleans these up.
+File menu and toolbar demonstrate menus/actions; the footer has a StatusBar.
+
+SDK 1.1b - TableDropdown
+-----------------------
+dove_table_dropdown(view, title, label_column, options_column, enabled_column,
+                    option_label_column, changed_callback, user_data)
+Returns a GtkTreeViewColumn*. Existing SDK 1.1 APIs remain compatible.
+Include doveos.h; ship dove_table_dropdown.h beside it. No new runtime library.
+
+Row model: label column G_TYPE_STRING; options column GTK_TYPE_TREE_MODEL;
+enabled column G_TYPE_BOOLEAN (or -1 for always enabled). Each row can have
+a different option model. Option labels are strings; extra ID columns are fine.
+The table model retains its option models. Missing/empty models are disabled.
+Native themed arrow is visible at rest. A single click opens the native popup.
+Keyboard editing uses GTK TreeView controls; Escape cancels the popup.
+Callback receives (GtkTreeView*, const gchar *row_path, GtkTreeModel *options,
+                  GtkTreeIter *choice, gpointer user_data).
+Path, model and iterator are borrowed only for the callback. Update the table
+label and app selection there; persistence remains the application's choice.
+User data must live as long as the view/column. Use VIEW model paths when
+working with sorted/filtered tables. Remove the column through GTK normally.
+Example: examples/table-dropdown.c (two different lists and a disabled row).
+
+Selection callbacks run on the next GUI idle turn, allowing safe row updates
+without destroying the native editor during GTK selection notification.
+
+SDK patch 3: Open/Save now use Explorer navigation and shortcuts.
+FolderDialog: dove_folderdialog(parent, title).
+All return a native GtkFileChooserDialog; use normal GtkFileChooser APIs.
+
+Optional Terminal control: include dove_terminal.h; see examples/terminal.c.
+
+SDK 1.1b patch 5 - classic system window decorations
+DoveOS JWM supplies shared Win98 title bars, square raised/pressed controls,
+gray beveled frames and raised/sunken task buttons. Active task names are bold;
+an owned modal dialog keeps its parent task button active. Use native GTK
+top-level windows and WM icon/title hints; do not draw a second title bar.
+dove_window/dove_form enable native decoration. dove_messagebox/dove_message
+use non-resizable, centered-button dialogs with native responses and focus.
+dove_dialog_style(dialog, parent, title) applies these defaults to a GtkDialog.
+Classic error/warning/information/question icons are supplied by the session
+GTK theme to existing and new GTK apps. Full-screen content follows normal
+window-manager behavior. No per-app frame renderer or polling is added.
+
+SDK patch 6: Image and PictureBox paint correctly after initial display,
+resize, hide/show and state changes; their child images remain GtkImage.
+MessageBox: dove_messagebox_classic adds all Windows 98 button combinations.
+See README for enum names and response IDs. Demo Dialogs has icon/button
+selectors plus quick Information, Warning, Question, Error and No icon tests.
+
+SDK 2.0 Preview additions: see V2-GUIDE.txt for ownership and examples.
+- Layout: dove_layout, dove_pack, dove_page, dove_scroll, dove_fields, dove_field.
+- App frame: dove_window_fit, dove_app_layout (DoveApp), dove_actions/dove_action.
+- Views: dove_sidebar/add/select, dove_table_text/toggle, dove_iconlist.
+- Pictures: dove_picture_fit, bounded aspect-preserving decode + stable GtkImage.
+- Preferences: dove_preferences_open/save/free/int/bool.
+- Background: dove_task_start/cancel with bounded output, timeout and owner cleanup.
+- Keyboard: dove_shortcut uses a window-owned native GtkAccelGroup.

@@ -21,6 +21,14 @@ static int ended,client_fd=-1,control_fd=-1,claimed;
 static uint64_t LiGetMicroseconds(void);
 #include "hw_output.h"
 #include "decoder.h"
+#include "rtk_low_delay.h"
+/* Called after the component reached Executing and before the first input. */
+static void request_low_delay(void){
+ char why[96]="";void *h=dlopen("/usr/lib/libOMX.realtek.video.dec.so",RTLD_LAZY|RTLD_NOLOAD);
+ void *symbol=h?dlsym(h,"RTKHwOmx_constructor"):NULL;
+ int applied=rtk_low_delay_apply(symbol,why,sizeof why);if(h)dlclose(h);
+ printf("DOVEPLAYER_LOW_DELAY requested=1 applied=%d reason=%s\n",applied,why);
+}
 typedef struct {OMX_BUFFERHEADERTYPE *buffer;hw_vo_buffer image;uint32_t token;int queued,released;} direct_slot;
 static direct_slot held[8];
 static unsigned generations[8],frames,recycles;
@@ -217,6 +225,7 @@ static void session(int fd){
  int controls[2];if(socketpair(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0,controls))return;
  control_fd=controls[0];struct timeval timeout={40,0};setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof timeout);
  if(omx_backend_init()){close(controls[0]);close(controls[1]);return;}
+ if(m.size==RTK_INIT_LOW_DELAY&&!hw_hevc)request_low_delay();
  /* Finish display handoff before VLC starts its playback clock. Doing this on
   * the first scheduled frame makes subsequent 60 fps frames late and dropped. */
  if(claim_display()){output_close();release_display();close(controls[0]);close(controls[1]);alarm(8);close_omx();return;}

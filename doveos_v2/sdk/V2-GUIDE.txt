@@ -1,0 +1,173 @@
+DoveOS SDK 2.0 Preview 1
+======================
+Runtime: the existing GTK 2.24 + GLib libraries. Language: C11, ARMHF.
+SDK 2 is the default shared SDK for every DoveOS-owned GTK frontend.
+The PC repository command sh doveos_v2/build_sdk_apps.sh rebuilds them all.
+Header changes require recompilation and redeployment; simply replacing the
+SDK folder does not change an already-running application. Installed programs
+use the new binary after reopening. Third-party GTK applications inherit the
+shared theme, but are not rewritten as DoveOS SDK applications.
+Every rebuilt SDK binary contains an inspectable DoveOS SDK version marker.
+The SDK is header-only. Unused helpers add no resident service or timer.
+The shared DoveOS theme/window manager supplies Win98 window decorations.
+
+QUICK START
+-----------
+On Windows or WSL, using Python 3:
+  python SDK/new-app.py my-app new-project --name "My Application"
+On the prepared WSL build environment:
+  sh SDK/build-app.sh new-project/main.c new-project/my-app
+Package on Windows or WSL:
+  python SDK/package-app.py new-project/app.json new-project/my-app release/my-app
+The destination must not already exist. The .tar.gz contains a checked ARM
+binary, RAM launcher, desktop shortcut, manifest and installation instructions.
+Development headers/toolchain/Python stay on the PC; no dock packages required.
+USB stays noexec; the launcher verifies and copies the executable to RAM.
+Run inside the DoveOS runtime, never in the original dock firmware environment.
+
+APP LAYOUT
+----------
+Open SDK 2 Demo -> Layouts for three interactive examples:
+  Form: edit Name, Size and Value, then Apply example or Reset.
+  List / details: select a location and drag the divider.
+  Editor: type, resize the window, watch the count, then Clear text.
+These are isolated examples: they do not change settings or save documents.
+Source: examples/layout-examples.h, included by examples/workbench.c.
+Controls / dialogs in the same app contains the original controls, all five
+message icons, nine button combinations, file dialogs, lists/tree, pictures,
+toolbar, pointer, timer and tray examples. There is one SDK demo launcher.
+
+  GtkWidget *window=dove_form("My App",720,480);
+  dove_window_fit(window,720,480);
+  DoveApp *app=dove_app_layout(window);
+  dove_pack(app->header,dove_label("My App"),FALSE);
+  GtkWidget *page=dove_page();
+  dove_pack(app->content,dove_scroll(page),TRUE);
+  dove_action(app->actions,"_Close",G_CALLBACK(gtk_widget_destroy),window);
+  dove_status(app->status,"Ready");
+
+DoveApp is owned by the window; do not free it yourself or use it after destroy.
+Its header/content/actions/status are normal GTK widgets. Use this layout OR
+your existing root container; a GtkWindow can have only one root child.
+dove_pack(container,child,TRUE) expands; FALSE keeps the requested size.
+dove_page gives 10px padding and 6px gaps. dove_layout creates a row/column.
+dove_scroll detects native scrollable widgets and supplies a viewport for boxes.
+dove_window_fit bounds the default against screen geometry, reserving room for
+the frame/taskbar. Minimum widget requests can still make a window grow.
+Use scrollable pages and avoid large fixed child minimums for smaller displays.
+
+FORMS / ACTIONS / KEYBOARD
+-------------------------
+  GtkWidget *fields=dove_fields();
+  dove_field(fields,"_Name",entry);
+  dove_field(fields,"_Quality",combo);
+Field labels align across rows; underscores give native Alt-key mnemonics.
+dove_actions makes a right-aligned button box. dove_action adds a native plain
+mnemonic button with a 75x23 minimum and optional clicked callback.
+  dove_shortcut(window,button,"clicked","<Control>r");
+The window owns its accelerator group; GTK supplies focus and keyboard routing.
+Use GTK's existing signals/default widget for Enter/Escape behavior in dialogs.
+
+VIEWS / PICTURES
+---------------
+dove_table_text(view,title,model_column,expand) adds a resizable native column
+with an ellipsis for overflow. App chooses sort IDs and minimum widths.
+dove_table_toggle(view,title,model_column,callback,data) adds a toggle renderer.
+The app updates its model in the toggled callback; NULL gives read-only display.
+dove_table_dropdown remains compatible with SDK 1.1b, including visible arrow.
+dove_iconlist(model,text_column,pixbuf_column) creates a keyboard accessible
+GtkIconView. Native selection-mode/setters remain available.
+
+dove_sidebar(callback,data) returns a GtkTreeView with text and integer ID.
+  dove_sidebar_add(view,"Documents",3);
+  dove_sidebar_select(view,3);
+callback(id,data) is borrowed application data; keep it alive while view exists.
+IDs need not be row numbers. select returns FALSE if an ID is absent.
+Wrap it with dove_scroll and use GtkPaned for a resizable sidebar.
+
+dove_picture_fit(file,max_width,max_height,&error) returns a recessed frame
+containing a stable GtkImage. Decoding preserves aspect ratio and targets the
+requested bounds rather than retaining a full-size source. Codec may still
+need temporary decoding memory. Missing/invalid files return NULL + GError.
+PNG transparency, disabled images and native GtkImage setters use the existing
+repaired painter. Resize does not repeatedly decode the file; load a new fitted
+image deliberately if the application changes its image-size target.
+
+PREFERENCES
+-----------
+  DovePreferences *p=dove_preferences_open("my-app",NULL,&error);
+  g_key_file_set_boolean(p->values,"General","enabled",TRUE);
+  dove_preferences_save(p,&error);
+  dove_preferences_free(p);
+NULL root uses HOME/.config/doveos/app-id.ini (persistent DoveOS USB home).
+An explicit root is useful for portable apps/tests. IDs only allow letters,
+digits, dash and underscore. A missing file creates empty preferences.
+Corrupt files return an error; do not silently replace the user's settings.
+int/bool helpers accept defaults; int clamps parsed values to a given range.
+Save checks directory/write errors and uses GLib's replacement-file behavior.
+It is not a credential vault. Do not save passwords in these plain INI files.
+Existing app-specific profiles are preserved; the helper is for new settings.
+
+BACKGROUND TASKS
+----------------
+  const char *argv[]={"/absolute/path/to/helper","argument",NULL};
+  DoveTask *task=dove_task_start(window,argv,30000,done,data,free_data,&error);
+done(output,errors,wait_status,cancelled,data) runs on the main GTK context.
+Inspect WIFEXITED/WEXITSTATUS before treating output as a success. Output and
+errors are separate borrowed byte strings; validate UTF-8 before showing them.
+64KiB per stream is retained; overflow is drained and flagged as truncated.
+Pipe reads are bounded per event turn so a noisy child does not block the GUI.
+No shell interpolation or search-path lookup is supplied. Arguments must not
+contain passwords. For sensitive input use an app-specific secure stdin path.
+
+The returned task handle is BORROWED and expires on completion. Set your
+handle to NULL in done/free_data; never cancel a stale handle.
+On successful start free_data runs exactly once, also when the owner closes.
+On spawn failure the caller still owns data. No completion callback occurs.
+Timeout defaults to 30 seconds. dove_task_cancel sends TERM, then KILL after
+500ms if the child remains. This controls the launched child, not a whole
+process tree; use helpers which don't leave detached subprocesses behind.
+Destroying the window cancels its tasks and suppresses UI callbacks.
+The owner is retained until child cleanup; keep GLib's loop running to reap.
+Concurrent tasks share a counted mild-busy pointer; the arrow returns when all
+finish. Busy state requires a realized owner window for cursor display.
+No new background service or continuously running worker thread is added.
+
+COMPATIBILITY / PREVIEW
+-----------------------
+All SDK 1.x dove_* signatures remain available. Recompile applications to use
+the improved headers; existing binaries continue using their compiled helpers.
+Optional terminal/GPU headers remain opt-in. Do not replace GTK2 on the dock.
+Preview apps: Control Panel uses scroll/fit; Explorer uses fit/icon list;
+Moonlight uses fit/scrollable pages; DoveDeX uses fit/shared scroll container.
+Their existing profiles, controller handling and streaming backends are kept.
+The Controls Demo retains all original controls and message-box combinations.
+SDK 2 Preview workbench demonstrates the new layout/task/preferences APIs.
+
+Not included: visual form designer, automatic conversion of every application,
+GTK3/GTK4 migration, or a promise of hardware acceleration for every widget.
+Use the existing GPU runtime APIs for applications which need GPU workloads.
+
+VERIFICATION
+------------
+tests/v2-check.c exercises layout, sidebar selection, fitted-image bounds,
+preferences/reload/error handling, concurrent child jobs, stdout/stderr,
+timeout/cancel, output limits, owner destruction and GUI responsiveness.
+Build it with build-app.sh and run inside the DoveOS session.
+Test settings use a temporary folder; no production profiles are edited.
+Existing Controls Demo/dialog image checks provide SDK 1 API regression checks.
+
+FIXES 2026-11-09 (same 2.0-preview.1 API; rebuild apps to adopt)
+----------------------------------------------------------------
+- dove_picture_fit applies the photo's EXIF orientation, so phone/camera
+  pictures are no longer shown sideways, and stays within the bounds.
+- dove_ui_layout.h helpers are static inline: including the header without
+  using every helper no longer fails the -Werror build.
+- File dialogs: the data folder (default /media/usb0/DrMoSa) and toolbar icon
+  folder can be overridden with -DDOVEOS_DATA_DIR=... and
+  -DDOVEOS_EXPLORER_ICON_DIR=..., or at run time with an absolute
+  DOVEOS_DATA_DIR environment variable. Defaults are unchanged.
+- build-app.sh, build-gpu-app.sh and prepare-headers.sh default to $HOME
+  instead of a fixed user folder, and report a missing compiler, sysroot or
+  runtime clearly. DOVEOS_CC/DOVEOS_SDK_SYSROOT/DOVEOS_RUNTIME still apply.
+- new-app.py records the SDK version read from doveos.h in app.json.

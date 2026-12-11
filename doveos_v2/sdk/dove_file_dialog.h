@@ -4,6 +4,20 @@
 #include <gdk/gdkkeysyms.h>
 #include <errno.h>
 #include <string.h>
+/* DoveOS USB layout defaults. Override at build time with -DDOVEOS_DATA_DIR=...
+ * or -DDOVEOS_EXPLORER_ICON_DIR=..., or at run time with an absolute
+ * DOVEOS_DATA_DIR environment variable. Missing folders fall back to HOME. */
+#ifndef DOVEOS_DATA_DIR
+#define DOVEOS_DATA_DIR "/media/usb0/DrMoSa"
+#endif
+#ifndef DOVEOS_EXPLORER_ICON_DIR
+#define DOVEOS_EXPLORER_ICON_DIR "/media/usb0/DoveOS-v2/Explorer/toolbar-icons"
+#endif
+static inline gchar *dove_fd_data_dir(void){
+ const char *env=g_getenv("DOVEOS_DATA_DIR");
+ if(env&&g_path_is_absolute(env)&&g_file_test(env,G_FILE_TEST_IS_DIR))return g_strdup(env);
+ return g_strdup(g_file_test(DOVEOS_DATA_DIR,G_FILE_TEST_IS_DIR)?DOVEOS_DATA_DIR:g_get_home_dir());
+}
 /* Explorer layout around the real GTK2 FileChooser. Keep its public interface,
  * asynchronous listing, filters, multiselect and native Save validation. */
 typedef struct {
@@ -50,7 +64,7 @@ static inline void dove_fd_action(GtkWidget *w,gpointer data){
  }g_free(path);
 }
 static inline GtkToolItem *dove_fd_tool(DoveFileDialog *d,GtkWidget *bar,const char *label,const char *stock,const char *icon,const char *action){
- GtkToolItem *item=dove_toolbutton(label,stock);gchar *path=g_build_filename("/media/usb0/DoveOS-v2/Explorer/toolbar-icons",icon,NULL);GdkPixbuf *pix=gdk_pixbuf_new_from_file(path,NULL);g_free(path);if(pix){GtkWidget *image=dove_toolbar_icon(pix);g_object_unref(pix);gtk_tool_button_set_icon_widget(GTK_TOOL_BUTTON(item),image);gtk_widget_show(image);}gtk_tool_item_set_is_important(item,TRUE);gtk_toolbar_insert(GTK_TOOLBAR(bar),item,-1);g_object_set_data(G_OBJECT(item),"dove-fd-action",(gpointer)action);g_signal_connect(item,"clicked",G_CALLBACK(dove_fd_action),d);return item;
+ GtkToolItem *item=dove_toolbutton(label,stock);gchar *path=g_build_filename(DOVEOS_EXPLORER_ICON_DIR,icon,NULL);GdkPixbuf *pix=gdk_pixbuf_new_from_file(path,NULL);g_free(path);if(pix){GtkWidget *image=dove_toolbar_icon(pix);g_object_unref(pix);gtk_tool_button_set_icon_widget(GTK_TOOL_BUTTON(item),image);gtk_widget_show(image);}gtk_tool_item_set_is_important(item,TRUE);gtk_toolbar_insert(GTK_TOOLBAR(bar),item,-1);g_object_set_data(G_OBJECT(item),"dove-fd-action",(gpointer)action);g_signal_connect(item,"clicked",G_CALLBACK(dove_fd_action),d);return item;
 }
 static inline void dove_fd_address(GtkEntry *entry,gpointer data){DoveFileDialog *d=data;const char *input=gtk_entry_get_text(entry);gchar *current=gtk_file_chooser_get_current_folder(GTK_FILE_CHOOSER(d->dialog));gchar *path=g_canonicalize_filename(input,current?current:"/");if(g_file_test(path,G_FILE_TEST_IS_DIR))dove_fd_go(d,path);else dove_message(GTK_WINDOW(d->dialog),"This folder does not exist.");g_free(path);g_free(current);}
 static inline void dove_fd_place(GtkTreeView *view,GtkTreePath *path,GtkTreeViewColumn *column,gpointer data){(void)column;GtkTreeIter row;GtkTreeModel *model=gtk_tree_view_get_model(view);if(gtk_tree_model_get_iter(model,&row,path)){gchar *folder;gtk_tree_model_get(model,&row,2,&folder,-1);dove_fd_go(data,folder);g_free(folder);}}
@@ -86,7 +100,7 @@ static inline GtkWidget *dove_filedialog_action(GtkWindow *parent,const char *ti
  GtkWidget *bar=dove_toolbar();gtk_toolbar_set_show_arrow(GTK_TOOLBAR(bar),FALSE);gtk_box_pack_start(GTK_BOX(content),bar,FALSE,FALSE,0);gtk_box_reorder_child(GTK_BOX(content),bar,0);
  d->back=dove_fd_tool(d,bar,"Back",GTK_STOCK_GO_BACK,"go-previous.png","back");d->forward=dove_fd_tool(d,bar,"Forward",GTK_STOCK_GO_FORWARD,"go-next.png","forward");d->up=dove_fd_tool(d,bar,"Up",GTK_STOCK_GO_UP,"go-up.png","up");gtk_toolbar_insert(GTK_TOOLBAR(bar),gtk_separator_tool_item_new(),-1);dove_fd_tool(d,bar,"Refresh",GTK_STOCK_REFRESH,"view-refresh.png","refresh");dove_fd_tool(d,bar,"New Folder",GTK_STOCK_DIRECTORY,"folder-new.png","new");
  GtkWidget *address=gtk_hbox_new(FALSE,6);gtk_box_pack_start(GTK_BOX(address),gtk_label_new("Address:"),FALSE,FALSE,0);d->address=gtk_entry_new();gtk_box_pack_start(GTK_BOX(address),d->address,TRUE,TRUE,0);gtk_box_pack_start(GTK_BOX(content),address,FALSE,FALSE,3);gtk_box_reorder_child(GTK_BOX(content),address,1);g_signal_connect(d->address,"activate",G_CALLBACK(dove_fd_address),d);
- GtkListStore *places=gtk_list_store_new(3,GDK_TYPE_PIXBUF,G_TYPE_STRING,G_TYPE_STRING);const char *labels[]={"Desktop","Media","Documents","Downloads","USB Drive","File System"};const char *icons[]={"user-desktop","folder-music","folder-documents","folder-download","drive-removable-media","computer"};gchar *base=g_strdup(g_file_test("/media/usb0/DrMoSa",G_FILE_TEST_IS_DIR)?"/media/usb0/DrMoSa":g_get_home_dir());
+ GtkListStore *places=gtk_list_store_new(3,GDK_TYPE_PIXBUF,G_TYPE_STRING,G_TYPE_STRING);const char *labels[]={"Desktop","Media","Documents","Downloads","USB Drive","File System"};const char *icons[]={"user-desktop","folder-music","folder-documents","folder-download","drive-removable-media","computer"};gchar *base=dove_fd_data_dir();
  for(int i=0;i<6;i++){gchar *folder=i==0?g_build_filename(g_get_home_dir(),"Desktop",NULL):i==4?g_strdup("/media/usb0"):i==5?g_strdup("/"):g_build_filename(base,labels[i],NULL);GdkPixbuf *pix=gtk_icon_theme_load_icon(gtk_icon_theme_get_default(),icons[i],16,GTK_ICON_LOOKUP_USE_BUILTIN,NULL);GtkTreeIter row;gtk_list_store_insert_with_values(places,&row,-1,0,pix,1,labels[i],2,folder,-1);if(pix)g_object_unref(pix);g_free(folder);}
  d->places=gtk_tree_view_new_with_model(GTK_TREE_MODEL(places));g_object_unref(places);GtkTreeViewColumn *column=gtk_tree_view_column_new();GtkCellRenderer *pix=gtk_cell_renderer_pixbuf_new(),*text=gtk_cell_renderer_text_new();gtk_tree_view_column_pack_start(column,pix,FALSE);gtk_tree_view_column_add_attribute(column,pix,"pixbuf",0);gtk_tree_view_column_pack_start(column,text,TRUE);gtk_tree_view_column_add_attribute(column,text,"text",1);gtk_tree_view_append_column(GTK_TREE_VIEW(d->places),column);gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(d->places),FALSE);
  if(paned){GtkWidget *left=gtk_paned_get_child1(GTK_PANED(paned));GList *children=gtk_container_get_children(GTK_CONTAINER(left));for(GList *i=children;i;i=i->next)dove_fd_hide(i->data);g_list_free(children);GtkWidget *scroll=gtk_scrolled_window_new(NULL,NULL);gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),GTK_POLICY_AUTOMATIC,GTK_POLICY_AUTOMATIC);gtk_container_add(GTK_CONTAINER(scroll),d->places);gtk_box_pack_start(GTK_BOX(left),scroll,TRUE,TRUE,0);gtk_widget_set_size_request(scroll,150,-1);gtk_paned_set_position(GTK_PANED(paned),154);gtk_widget_show_all(scroll);d->list=dove_fd_find(gtk_paned_get_child2(GTK_PANED(paned)),"GtkTreeView");}

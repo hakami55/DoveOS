@@ -4,6 +4,7 @@
 #include <gdk/gdkx.h>
 #include <dirent.h>
 #include <ctype.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,12 +27,12 @@ static pid_t child;
 static GtkWidget *window,*book,*status,*wifi_list,*bt_list,*wifi_status,*ethernet_status,*volume_scale,*volume_label,*mute,*awake,*reverse_box,*categories;
 static GtkListStore *category_model;
 static GtkWidget *wifi_list_info,*bt_list_info,*bt_saved_list,*bt_saved_info;
-static GtkWidget *bt_start_button,*bt_scan_button,*bt_pair_button,*bt_connect_button,*bt_disconnect_button,*bt_test_button,*bt_forget_button;
+static GtkWidget *bt_start_button,*bt_scan_button,*bt_pair_button,*bt_connect_button,*bt_disconnect_button,*bt_test_button,*bt_forget_button,*bt_power_box;
 static GtkWidget *sound_test,*sound_left,*sound_right,*sound_stop,*sound_record,*sound_play;
 static GtkWidget *keyboard_footer;
 static GtkWidget *battery_label;
 static GtkWidget *render_mode,*render_info;
-static GtkWidget *battery_timeout,*ac_timeout,*battery_dim,*ac_dim,*media_awake,*power_status,*brightness_scale,*brightness_info;
+static GtkWidget *battery_timeout,*ac_timeout,*battery_dim,*ac_dim,*media_awake,*power_status,*brightness_scale,*brightness_info,*battery_saver,*blank_cap_box;
 static const int power_minutes[]={0,1,2,3,5,10,15,30};
 static guint volume_timer;
 static int syncing;
@@ -67,15 +68,27 @@ static int connected_wifi(char *name,size_t cap) {
     g_strlcpy(name,info,cap);
     return 1;
 }
+/* Saved networks, one name per line, published by wifi.sh (newest first). */
+static int wifi_saved(const char *ssid) {
+    FILE *f=fopen("/tmp/doveos-wifi/saved","r");if(!f)return 0;
+    char line[96];int found=0;
+    while(fgets(line,sizeof line,f)){line[strcspn(line,"\r\n")]=0;if(line[0]&&!strcmp(line,ssid)){found=1;break;}}
+    fclose(f);return found;
+}
+static int wifi_saved_count(void) {
+    FILE *f=fopen("/tmp/doveos-wifi/saved","r");if(!f)return 0;
+    char line[96];int n=0;while(fgets(line,sizeof line,f))if(line[0]&&line[0]!='\n')n++;
+    fclose(f);return n;
+}
 static void wifi_connection_refresh(void) {
-    char name[64],text[120];int connected=connected_wifi(name,sizeof name);
-    snprintf(text,sizeof text,connected?(name[0]?"Connected to Wi-Fi: %s":"Wi-Fi connected; network name pending"):"Wi-Fi disconnected",name);
+    char name[64],text[120];int connected=connected_wifi(name,sizeof name);int saved=wifi_saved_count();
+    snprintf(text,sizeof text,connected?(name[0]?"Connected to Wi-Fi: %s":"Wi-Fi connected; network name pending"):saved?"Wi-Fi disconnected; saved networks reconnect automatically when in range":"Wi-Fi disconnected",name);
     gtk_label_set_text(GTK_LABEL(wifi_status),text);
     GtkTreeModel *model=gtk_tree_view_get_model(GTK_TREE_VIEW(wifi_list));
     GtkTreeIter it;gboolean valid=gtk_tree_model_get_iter_first(model,&it);
     while(valid){
         gchar *ssid=NULL,*old=NULL;gtk_tree_model_get(model,&it,0,&ssid,5,&old,-1);
-        const char *state=connected&&name[0]&&!strcmp(name,ssid)?"Connected":"";
+        const char *state=connected&&name[0]&&!strcmp(name,ssid)?"Connected":ssid&&wifi_saved(ssid)?"Saved":"";
         if(g_strcmp0(old,state))gtk_list_store_set(GTK_LIST_STORE(model),&it,5,state,-1);
         g_free(ssid);g_free(old);valid=gtk_tree_model_iter_next(model,&it);
     }
@@ -112,6 +125,7 @@ static void set_reverse_scroll(void) {
     FILE *f = fopen(SCROLL_FILE ".next", "w");
     if (!f) {snprintf(message, sizeof message, "Could not save touchpad setting."); return;}
     int wrote=fputs(state, f);
+    if (fflush(f) || fsync(fileno(f))) wrote=-1;
     int closed=fclose(f);
     if (wrote < 0 || closed || rename(SCROLL_FILE ".next", SCROLL_FILE))
         snprintf(message, sizeof message, "Could not save touchpad setting.");
@@ -217,9 +231,12 @@ static void run_action(const char *action, const char *argument, const char *sec
     if (secret) {
         close(pipefd[0]);
         if (child > 0) {
+            /* A helper that exits early must not kill Settings with SIGPIPE. */
+            void (*previous)(int)=signal(SIGPIPE, SIG_IGN);
             ssize_t sent=write(pipefd[1], secret, strlen(secret));
             if (sent==(ssize_t)strlen(secret)) sent=write(pipefd[1], "\n", 1);
             (void)sent;
+            signal(SIGPIPE, previous);
         }
         close(pipefd[1]);
     }
@@ -307,11 +324,25 @@ static GtkWidget *device_list(GtkWidget *box,const char *const *columns,int coun
     }
     add(box,dove_scrolled(view,-1,190));return view;
 }
+/* "Bluetooth on" switch: the saved choice is radio-off on the USB (stock view). */
+static gboolean bt_radio_off(void){return access("/proc/1/root/media/usb0/DrMoSa/Bluetooth/radio-off",F_OK)==0;}
+static void bt_power_changed(GtkToggleButton *w,gpointer data){
+    (void)data;if(syncing)return;
+    run_action(gtk_toggle_button_get_active(w)?"bluetooth-on":"bluetooth-off",NULL,NULL);
+}
 static void bt_buttons_refresh(void) {
     if(!bt_saved_list||!bt_pair_button)return;
+    gboolean off=bt_radio_off();
+    if(bt_power_box){
+        int previous=syncing;syncing=1;
+        /* Keep the user's click while its action runs; show the saved state otherwise. */
+        if(child<=0||(strcmp(pending_action,"bluetooth-on")&&strcmp(pending_action,"bluetooth-off")))
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(bt_power_box),!off);
+        syncing=previous;gtk_widget_set_sensitive(bt_power_box,child<=0);
+    }
     gchar *saved=list_selected_text(bt_saved_list,1),*found=list_selected_text(bt_list,1);
     int n=saved?bt_state_index(saved):-1;
-    gboolean available=child<=0,connected=bt_status_valid&&n>=0&&bt_states[n].connected;
+    gboolean available=child<=0&&!off,connected=bt_status_valid&&n>=0&&bt_states[n].connected;
     gtk_widget_set_sensitive(bt_start_button,available);
     gtk_widget_set_sensitive(bt_scan_button,available);
     gtk_widget_set_sensitive(bt_pair_button,available&&found&&!bt_is_saved(found));
@@ -369,10 +400,22 @@ static void list_refresh(void) {
         if(selected&&!strcmp(selected,wifi_names[i]))active=i;
     }
     list_select(wifi_list,active);
-    char text[120];snprintf(text,sizeof text,wifi_count?"%d networks. Select a network below.":"No networks listed. Click Find Wi-Fi networks.",wifi_count);
+    char text[120];int saved=wifi_saved_count();
+    if(wifi_count)snprintf(text,sizeof text,"%d networks found; %d saved. Select a network below.",wifi_count,saved);
+    else snprintf(text,sizeof text,saved?"No networks listed; %d saved. Click Find Wi-Fi networks.":"No networks listed. Click Find Wi-Fi networks.",saved);
     gtk_label_set_text(GTK_LABEL(wifi_list_info),text);
     wifi_connection_refresh();
     bt_refresh(address);g_free(selected);g_free(address);
+}
+static void forget_wifi(GtkWidget *w,gpointer data) {
+    (void)w;(void)data;int n=list_selected(wifi_list,6);
+    if(n<0||n>=wifi_count){gtk_label_set_text(GTK_LABEL(status),"Select a saved network to forget.");return;}
+    if(!wifi_saved(wifi_names[n])){snprintf(message,sizeof message,"'%s' has no saved password.",wifi_names[n]);gtk_label_set_text(GTK_LABEL(status),message);return;}
+    GtkWidget *dialog=gtk_message_dialog_new(GTK_WINDOW(window),GTK_DIALOG_MODAL|GTK_DIALOG_DESTROY_WITH_PARENT,GTK_MESSAGE_QUESTION,GTK_BUTTONS_YES_NO,"Forget the Wi-Fi network '%s'?\nIts saved password is removed from the USB.",wifi_names[n]);
+    gtk_dialog_set_default_response(GTK_DIALOG(dialog),GTK_RESPONSE_NO);
+    int answer=gtk_dialog_run(GTK_DIALOG(dialog));gtk_widget_destroy(dialog);
+    if(answer==GTK_RESPONSE_YES)run_action("wifi-forget",wifi_names[n],NULL);
+    gtk_label_set_text(GTK_LABEL(status),message);
 }
 static void join_wifi(GtkWidget *w,gpointer data) {
     (void)w;int n=data?-1:list_selected(wifi_list,6);
@@ -424,7 +467,11 @@ static void apply_power(GtkWidget *w,gpointer data){
  const int choices=(int)(sizeof power_minutes/sizeof power_minutes[0]);
  if(a<0||a>=choices||b<0||b>=choices)return;
  int c=gtk_combo_box_get_active(GTK_COMBO_BOX(battery_dim)),d=gtk_combo_box_get_active(GTK_COMBO_BOX(ac_dim));if(c<0||c>=choices||d<0||d>=choices)return;
- DovePower p={power_minutes[a]*60,power_minutes[b]*60,gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(media_awake)),power_minutes[c]*60,power_minutes[d]*60};
+ DovePower current=dove_power_load();
+ DovePower p={power_minutes[a]*60,power_minutes[b]*60,gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(media_awake)),power_minutes[c]*60,power_minutes[d]*60,
+  battery_saver?gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(battery_saver)):current.battery_ondemand,
+  blank_cap_box?gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(blank_cap_box)):current.blank_cap,
+  current.idle_bt_off};
  if((p.battery_seconds&&p.battery_dim>=p.battery_seconds)||(p.ac_seconds&&p.ac_dim>=p.ac_seconds)){snprintf(message,sizeof message,"Choose dimming before screen-off, or set dimming to Never.");return;}
  snprintf(message,sizeof message,dove_power_save(p)?"Could not save power settings on USB.":"Battery and charging timeouts saved on USB.");
 }
@@ -461,13 +508,16 @@ static void apply_clock(GtkWidget *w,gpointer data){
  }
  time_t saved=time(NULL);char epoch[32];snprintf(epoch,sizeof epoch,"%ld",(long)saved);
  if(clock_save("time-last-set.txt",epoch)){snprintf(message,sizeof message,"Time applied, but USB save failed.");return;}
- if(fork()==0){execl("/tmp/doveos-theme/doveos-timekeeper","doveos-timekeeper","--save",(char*)NULL);_exit(127);}
+ /* Double fork so the saver is reparented to init and never left as a zombie. */
+ pid_t saver=fork();
+ if(saver==0){if(fork()==0){execl("/tmp/doveos-theme/doveos-timekeeper","doveos-timekeeper","--save",(char*)NULL);_exit(127);}_exit(0);}
+ if(saver>0)waitpid(saver,NULL,0);
  snprintf(message,sizeof message,"Date and time saved to USB and applied.");
 }
 static GdkFilterReturn settings_page_event(GdkXEvent *raw,GdkEvent *event,gpointer data){
  (void)event;(void)data;XEvent *e=raw;
  if(e->type==ClientMessage&&e->xclient.message_type==XInternAtom(GDK_DISPLAY_XDISPLAY(gdk_display_get_default()),"_DOVEOS_SETTINGS_PAGE",False)){
-  long p=e->xclient.data.l[0];if(p>=0&&p<gtk_notebook_get_n_pages(GTK_NOTEBOOK(book)))gtk_notebook_set_current_page(GTK_NOTEBOOK(book),settings_legacy_pages[p]);gtk_window_present(GTK_WINDOW(window));return GDK_FILTER_REMOVE;
+  long p=e->xclient.data.l[0];if(p>=0&&p<(long)G_N_ELEMENTS(settings_legacy_pages))gtk_notebook_set_current_page(GTK_NOTEBOOK(book),settings_legacy_pages[p]);gtk_window_present(GTK_WINDOW(window));return GDK_FILTER_REMOVE;
  }return GDK_FILTER_CONTINUE;
 }
 static gboolean key_press(GtkWidget *w,GdkEventKey *event,gpointer data){(void)w;(void)data;if(event->keyval==GDK_Escape&&gtk_notebook_get_current_page(GTK_NOTEBOOK(book))!=7&&gtk_notebook_get_current_page(GTK_NOTEBOOK(book))!=8){gtk_widget_destroy(window);return TRUE;}return FALSE;}
@@ -605,8 +655,13 @@ int main(int argc,char **argv){
     GtkWidget *row=gtk_hbox_new(FALSE,8);add(box,row);button(row,"Find Wi-Fi networks","wifi-scan");button(row,"Reconnect saved network","wifi-reconnect");button(row,"Disconnect","wifi-disconnect");
     wifi_list_info=label("");add(box,wifi_list_info);const char *wifi_columns[]={"Network","Band","Strength","Channel","Security","Status"};wifi_list=device_list(box,wifi_columns,6);gtk_widget_set_size_request(gtk_widget_get_parent(wifi_list),-1,140);
     gtk_widget_set_tooltip_text(wifi_list,"Signal nearer 0 dBm is stronger. Channel, strength and security describe the strongest detected access point for each network. Missing scan details are shown as Unknown.");
-    row=gtk_hbox_new(FALSE,8);add(box,row);GtkWidget *join=gtk_button_new_with_label("Connect..."),*other=gtk_button_new_with_label("Other network...");add(row,join);add(row,other);g_signal_connect(join,"clicked",G_CALLBACK(join_wifi),NULL);g_signal_connect(other,"clicked",G_CALLBACK(join_wifi),GINT_TO_POINTER(1));
+    row=gtk_hbox_new(FALSE,8);add(box,row);GtkWidget *join=gtk_button_new_with_label("Connect..."),*other=gtk_button_new_with_label("Other network..."),*forget=gtk_button_new_with_label("Forget network");add(row,join);add(row,other);add(row,forget);g_signal_connect(join,"clicked",G_CALLBACK(join_wifi),NULL);g_signal_connect(other,"clicked",G_CALLBACK(join_wifi),GINT_TO_POINTER(1));g_signal_connect(forget,"clicked",G_CALLBACK(forget_wifi),NULL);
+    gtk_widget_set_tooltip_text(forget,"Removes the selected network's saved password from the USB. Other saved networks keep reconnecting automatically.");
     box=page("Bluetooth");
+    bt_power_box=gtk_check_button_new_with_label("Bluetooth on");add(box,bt_power_box);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(bt_power_box),!bt_radio_off());
+    g_signal_connect(bt_power_box,"toggled",G_CALLBACK(bt_power_changed),NULL);
+    gtk_widget_set_tooltip_text(bt_power_box,"Off turns the Bluetooth radio off and keeps it off after a restart, saving battery. Saved devices and pairings are kept and reconnect when you turn it back on.");
     const char *bt_columns[]={"Device","Address","Type","Status"};
     row=gtk_hbox_new(FALSE,8);add(box,row);bt_saved_info=label("Saved devices");add(row,bt_saved_info);
     bt_start_button=button(row,"Start Bluetooth","bluetooth-start");
@@ -648,6 +703,10 @@ int main(int argc,char **argv){
     row=gtk_hbox_new(FALSE,12);add(box,row);add(row,label("On battery - dim:"));battery_dim=timeout_combo(power.battery_dim);add(row,battery_dim);add(row,label("Screen off:"));battery_timeout=timeout_combo(power.battery_seconds);add(row,battery_timeout);
     row=gtk_hbox_new(FALSE,12);add(box,row);add(row,label("Charging - dim:"));ac_dim=timeout_combo(power.ac_dim);add(row,ac_dim);add(row,label("Screen off:"));ac_timeout=timeout_combo(power.ac_seconds);add(row,ac_timeout);
     media_awake=gtk_check_button_new_with_label("Keep awake while media apps are open");gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(media_awake),power.inhibit_media);add(box,media_awake);
+    battery_saver=gtk_check_button_new_with_label("Battery saver: let the CPU slow down when idle on battery");gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(battery_saver),power.battery_ondemand);add(box,battery_saver);
+    gtk_widget_set_tooltip_text(battery_saver,"On battery the processor scales with load instead of staying at full speed. Charging and media playback always use full speed.");
+    blank_cap_box=gtk_check_button_new_with_label("Lower the CPU clock while the screen is off");gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(blank_cap_box),power.blank_cap);add(box,blank_cap_box);
+    gtk_widget_set_tooltip_text(blank_cap_box,"While the backlight is off the processor is capped near its lowest step. Waking restores the full clock at once.");
     row=gtk_hbox_new(FALSE,12);add(box,row);GtkWidget *power_apply=gtk_button_new_from_stock(GTK_STOCK_APPLY);add(row,power_apply);g_signal_connect(power_apply,"clicked",G_CALLBACK(apply_power),NULL);
     GtkWidget *power_test=gtk_button_new_with_label("Test screen off (10 seconds)");add(row,power_test);g_signal_connect(power_test,"clicked",G_CALLBACK(test_power),NULL);
     GtkWidget *power_options=gtk_button_new_with_label("Power Options...");add(row,power_options);g_signal_connect(power_options,"clicked",G_CALLBACK(open_power_options),NULL);

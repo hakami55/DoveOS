@@ -58,8 +58,22 @@ static inline gboolean dove_sidebar_select(GtkWidget *view,gint id) {
 }
 /* Decode at requested bounds instead of retaining a full-resolution photo. */
 static inline GtkWidget *dove_picture_fit(const char *file,int width,int height,GError **error) {
- GdkPixbuf *pixbuf=gdk_pixbuf_new_from_file_at_scale(file,MAX(width,1),MAX(height,1),TRUE,error);
- if(!pixbuf){return NULL;}GtkWidget *image=dove_image_stable(gtk_image_new_from_pixbuf(pixbuf));g_object_unref(pixbuf);
+ width=MAX(width,1);height=MAX(height,1);
+ GdkPixbuf *decoded=gdk_pixbuf_new_from_file_at_scale(file,width,height,TRUE,error);
+ if(!decoded){return NULL;}
+ /* Phone/camera photos store rotation as EXIF orientation. Apply it, then
+  * keep the turned picture inside the requested bounds (one small rescale). */
+ GdkPixbuf *pixbuf=gdk_pixbuf_apply_embedded_orientation(decoded);g_object_unref(decoded);
+ if(pixbuf){
+  int pw=gdk_pixbuf_get_width(pixbuf),ph=gdk_pixbuf_get_height(pixbuf);
+  if(pw>width||ph>height){
+   double scale=MIN((double)width/pw,(double)height/ph);
+   GdkPixbuf *fit=gdk_pixbuf_scale_simple(pixbuf,MAX(1,(int)(pw*scale)),MAX(1,(int)(ph*scale)),GDK_INTERP_BILINEAR);
+   g_object_unref(pixbuf);pixbuf=fit;
+  }
+ }
+ if(!pixbuf){g_set_error_literal(error,GDK_PIXBUF_ERROR,GDK_PIXBUF_ERROR_INSUFFICIENT_MEMORY,"Not enough memory to prepare the picture");return NULL;}
+ GtkWidget *image=dove_image_stable(gtk_image_new_from_pixbuf(pixbuf));g_object_unref(pixbuf);
  GtkWidget *frame=dove_groupbox(NULL);gtk_frame_set_shadow_type(GTK_FRAME(frame),GTK_SHADOW_IN);
  gtk_container_add(GTK_CONTAINER(frame),image);return frame;
 }

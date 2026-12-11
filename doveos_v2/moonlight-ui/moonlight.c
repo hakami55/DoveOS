@@ -221,7 +221,7 @@ static GtkWidget *page(const char *name){GtkWidget *box=dove_page();dove_tab_add
 static void load_config(void){
  config=g_key_file_new();g_key_file_load_from_file(config,CONFIG,G_KEY_FILE_NONE,NULL);gsize n=0;char **ips=g_key_file_get_string_list(config,"Computers","addresses",&n,NULL);
  if(ips){for(gsize i=0;i<n;i++){char *name=g_key_file_get_string(config,ips[i],"name",NULL);add_pc(ips[i],name);g_free(name);}g_strfreev(ips);}
- else{add_pc("169.254.244.136","Direct Ethernet PC");gchar *old=NULL;if(g_file_get_contents("/media/usb0/DrMoSa/moonlight-hosts.txt",&old,NULL,NULL)){char **lines=g_strsplit(old,"\n",-1);for(int i=0;lines[i];i++)add_pc(g_strstrip(lines[i]),NULL);g_strfreev(lines);g_free(old);}}
+ else{gchar *old=NULL;if(g_file_get_contents("/media/usb0/DrMoSa/moonlight-hosts.txt",&old,NULL,NULL)){char **lines=g_strsplit(old,"\n",-1);for(int i=0;lines[i];i++)add_pc(g_strstrip(lines[i]),NULL);g_strfreev(lines);g_free(old);}}
  char *last=g_key_file_get_string(config,"Computers","selected",NULL);selected=count?0:-1;for(int i=0;i<count;i++)if(last&&!strcmp(last,pcs[i].ip))selected=i;g_free(last);
 }
 int main(int argc,char **argv){
